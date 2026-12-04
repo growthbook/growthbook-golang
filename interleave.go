@@ -1,6 +1,9 @@
 package growthbook
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 const interleaveFeaturePrefix = "$interleave:"
 
@@ -52,6 +55,19 @@ func (defs *InterleavingDefinitions) UnmarshalJSON(data []byte) error {
 	}
 	*defs = out
 	return nil
+}
+
+// decryptInterleavings decrypts and parses an encryptedInterleavings section.
+func (client *Client) decryptInterleavings(encrypted string) (InterleavingDefinitions, error) {
+	plain, err := client.data.decrypt(encrypted)
+	if err != nil {
+		return nil, fmt.Errorf("decrypt interleavings: %w", err)
+	}
+	var defs InterleavingDefinitions
+	if err := json.Unmarshal([]byte(plain), &defs); err != nil {
+		return nil, fmt.Errorf("parse interleavings: %w", err)
+	}
+	return defs, nil
 }
 
 // InterleaveRankers returns the rankers of every interleaving experiment in

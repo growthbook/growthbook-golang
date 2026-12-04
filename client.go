@@ -262,14 +262,11 @@ func (client *Client) applyApiResponse(resp *FeatureApiResponse) (bool, time.Tim
 	interleavings := resp.Interleavings
 	interleavingsPresent := interleavings != nil
 	if resp.EncryptedInterleavings != "" {
-		interleavingsJSON, err := client.data.decrypt(resp.EncryptedInterleavings)
-		if err == nil {
-			err = json.Unmarshal([]byte(interleavingsJSON), &interleavings)
-		}
+		decrypted, err := client.decryptInterleavings(resp.EncryptedInterleavings)
 		if err != nil {
 			client.logger.Warn("Ignoring undecodable encrypted interleavings; a payload with features drops the previous definitions", "error", err)
 		} else {
-			interleavingsPresent = true
+			interleavings, interleavingsPresent = decrypted, true
 		}
 	}
 	interleavingsCleared := featuresPresent && !interleavingsPresent
