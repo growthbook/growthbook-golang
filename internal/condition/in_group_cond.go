@@ -43,9 +43,12 @@ func (c notInGroupCond) eval3(actual value.Value, groups SavedGroups, visited vi
 	return resultOf(ok && !membership.Eval(actual, groups, visited))
 }
 
+// isNewGroupType reports a group $inGroup and $notInGroup can't decide: a type
+// added after this SDK was built, or a remote group, whose values aren't in the
+// payload
 func isNewGroupType(groups SavedGroups, id string) bool {
 	group, ok := groups[id].(savedGroup)
-	return ok && group.newType
+	return ok && (group.newType || group.kind == "remote")
 }
 
 func savedGroupMembership(groups SavedGroups, id string) (InCond, bool) {
@@ -55,7 +58,11 @@ func savedGroupMembership(groups SavedGroups, id string) (InCond, bool) {
 		return InCond{}, true
 	}
 	switch group := entry.(type) {
+	case legacyGroup:
+		return group.membership, true
 	case value.ArrValue:
+		// Fallback for a map not passed through Normalize. It's correct but
+		// scans the values.
 		return InCond{expected: group}, true
 	case savedGroup:
 		if group.membership != nil {
