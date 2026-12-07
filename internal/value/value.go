@@ -1,6 +1,11 @@
 package value
 
-import "reflect"
+import (
+	"encoding/json"
+	"math"
+	"reflect"
+	"strings"
+)
 
 // Value represents Grothbok's internal set of allowed values.
 // Both in rules/conditions and attributes.
@@ -98,7 +103,25 @@ func Equal(v1, v2 Value) bool {
 	}
 }
 
+// maxSafeInt is JS Number.MAX_SAFE_INTEGER (2^53 - 1), the largest integer
+// float64 holds exactly.
+const maxSafeInt = 1<<53 - 1
+
 func fromAny(a any) Value {
+	if n, ok := a.(json.Number); ok {
+		f, err := n.Float64()
+		if err != nil {
+			// Invalid or out of float64 range (e.g. 1e400): keep the text,
+			// as ±Inf would make attributes unmarshalable to JSON.
+			return Str(string(n))
+		}
+		// Integers float64 can't hold exactly (e.g. 19-digit snowflake IDs)
+		// stay strings, so they hash and export unrounded.
+		if math.Abs(f) > maxSafeInt && !strings.ContainsAny(string(n), ".eE") {
+			return Str(string(n))
+		}
+		return Num(f)
+	}
 	ref := reflect.ValueOf(a)
 	switch {
 	case ref.CanFloat():

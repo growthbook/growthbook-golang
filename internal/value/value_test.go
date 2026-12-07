@@ -1,6 +1,7 @@
 package value
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -71,6 +72,20 @@ func TestValueNew(t *testing.T) {
 
 		{"Str from string", Str("test"), "test"},
 		{"Str from custom String", Str("test"), mystring("test")},
+
+		{"Num from json.Number int", Num(5), json.Number("5")},
+		{"Num from json.Number float", Num(-1500), json.Number("-1.5e3")},
+		{"Str from invalid json.Number", Str("abc"), json.Number("abc")},
+		{"Str from out-of-range json.Number", Str("1e400"), json.Number("1e400")},
+		{"Num from json.Number at max safe int", Num(9007199254740991), json.Number("9007199254740991")},
+		{"Num from json.Number at negative max safe int", Num(-9007199254740991), json.Number("-9007199254740991")},
+		{"Str from json.Number above max safe int", Str("9007199254740993"), json.Number("9007199254740993")},
+		{"Str from negative big json.Number", Str("-9007199254740993"), json.Number("-9007199254740993")},
+		{"Str from 20-digit json.Number id", Str("12345678901234567890"), json.Number("12345678901234567890")},
+		{"Num from big json.Number with exponent", Num(1e20), json.Number("1e20")},
+		{"Num from big json.Number with fraction", Num(1e20), json.Number("100000000000000000000.0")},
+		{"Arr from []any of json.Number", ArrValue{Num(1), Num(2)}, []any{json.Number("1"), json.Number("2")}},
+		{"Obj from map of json.Number", ObjValue{"age": Num(5)}, map[string]any{"age": json.Number("5")}},
 
 		{"Arr from []any", ArrValue{Num(1), Str("test")}, []any{1, "test"}},
 		{"Arr from []int", ArrValue{Num(1), Num(2), Num(3)}, []int{1, 2, 3}},
