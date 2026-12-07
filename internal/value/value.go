@@ -110,9 +110,10 @@ const maxSafeInt = 1<<53 - 1
 func fromAny(a any) Value {
 	if n, ok := a.(json.Number); ok {
 		f, err := n.Float64()
-		if err != nil {
-			// Invalid or out of float64 range (e.g. 1e400): keep the text,
-			// as ±Inf would make attributes unmarshalable to JSON.
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			// Invalid, out of float64 range (e.g. 1e400) or spelled as
+			// NaN/Inf, which Float64 accepts: keep the text, as NaN and ±Inf
+			// would make attributes unmarshalable to JSON.
 			return Str(string(n))
 		}
 		// Integers float64 can't hold exactly (e.g. 19-digit snowflake IDs)
