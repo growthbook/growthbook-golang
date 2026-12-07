@@ -14,6 +14,7 @@ type evaluator struct {
 	features          FeatureMap
 	savedGroups       condition.SavedGroups
 	contextualBandits ContextualBanditDefinitions
+	interleavings     InterleavingDefinitions
 	evaluated         stack[string]
 	client            *Client
 	ctx               context.Context
