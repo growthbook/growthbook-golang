@@ -398,6 +398,18 @@ func reducePayload(payload map[string]any, attrs value.ObjValue, opts ReducePayl
 	} else {
 		delete(out, "contextualBandits")
 	}
+	// Interleavings aren't features, so the filters never see them. They
+	// follow their flag: one whose flag was dropped would serve every user
+	// the first ranker and log no exposure.
+	if all, ok := payload["interleavings"].(map[string]any); ok {
+		kept := map[string]any{}
+		for key, def := range all {
+			if _, ok := features[interleaveFeaturePrefix+key]; ok {
+				kept[key] = def
+			}
+		}
+		out["interleavings"] = kept
+	}
 	return out, nil
 }
 
