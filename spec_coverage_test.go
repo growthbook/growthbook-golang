@@ -33,8 +33,6 @@ var specRunSections = map[string]string{
 	"contextualBandit":                     "TestCasesJson",
 	"pruneCondition":                       "TestCasesJson",
 	"reducePayload":                        "TestCasesJson",
-	"teamDraft":                            "TestCasesJson",
-	"interleave":                           "TestCasesJson",
 	"savedGroupReferencesV2.evalCondition": "TestCasesJson",
 	"savedGroupReferencesV2.feature":       "TestCasesJson",
 	"savedGroupReferencesV2.run":           "TestCasesJson",

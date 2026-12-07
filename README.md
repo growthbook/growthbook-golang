@@ -214,9 +214,9 @@ Exactly one of the following describes each event:
 
 | Field | Meaning |
 |-------|---------|
-| `Updated` | A payload was fetched and applied to at least one section (features, saved groups, contextual bandits, or interleavings) |
+| `Updated` | A payload was fetched and applied to at least one section (features, saved groups, or contextual bandits) |
 | `NotModified` | Nothing was replaced — HTTP 304, a payload refused as older than the current data, or a payload carrying no section to apply. The stored definitions remain in effect |
-| `Error` | The refresh attempt failed — network error, non-2xx/304 status, an undecodable response, a features payload that fails to decrypt, or invalid saved groups. Failures to decrypt `encryptedSavedGroups`, `encryptedContextualBandits` or `encryptedInterleavings` are logged and ignored (the plaintext fallback or previous definitions stay in effect) and do not produce `Error` |
+| `Error` | The refresh attempt failed — network error, non-2xx/304 status, an undecodable response, a features payload that fails to decrypt, or invalid saved groups. Failures to decrypt `encryptedSavedGroups` or `encryptedContextualBandits` are logged and ignored (the plaintext fallback or previous definitions stay in effect) and do not produce `Error` |
 | `Source` | Which mechanism produced the event: `RefreshSourcePoll`, `RefreshSourceSSE`, or `RefreshSourceManual` |
 | `DateUpdated` | The `dateUpdated` the client holds after the attempt — never one it refused. The payload's own value when the payload was processed, the currently stored value on a 304 or a stale refusal, and the zero time on `Error` |
 
@@ -508,70 +508,6 @@ Good to know:
   aggregate weights — and never blocks the feature update it arrived with.
 - Deferred tracking forwards bandit attribution too: buffered `TrackingData`
   carries the same fields.
-
----
-
-### Interleaving
-
-Interleaving experiments (an Enterprise feature, in private beta) compare two
-rankers, e.g. two search or recommendation algorithms. Instead of splitting
-users between them, `Interleave` merges both rankers' lists into one with
-team-draft interleaving every time a list is shown, and reports which ranker
-contributed each item. Definitions arrive in the SDK payload alongside
-features (encrypted payloads supported).
-
-```go
-type RankerConfig struct {
-	AlgorithmVersion string `json:"algorithmVersion"`
-}
-
-client, _ := gb.NewClient(ctx,
-	gb.WithClientKey("sdk-abc123"),
-	gb.WithInterleaveExposureCallback(func(ctx context.Context, e *gb.InterleaveExposure, _ any) {
-		// Send to your warehouse: e.ExperimentID, e.RankingID, e.HashValue
-		// and e.Items as one JSON array
-	}),
-)
-
-user, _ := client.WithAttributes(gb.Attributes{"id": userID})
-res, err := gb.Interleave(ctx, user, gb.InterleaveOptions[Product, RankerConfig]{
-	Key: "search-ranking",
-	// Called once per ranker with its config from GrowthBook
-	GetList: func(ctx context.Context, config RankerConfig) ([]Product, error) {
-		return rankingService.Rank(ctx, query, config)
-	},
-	FallbackConfig: RankerConfig{AlgorithmVersion: "v1"},
-	RankingID:      searchRequestID,
-	GetItemID:      func(p Product) string { return p.SKU },
-})
-// Show res.Result in order. Send res.TrackingProps and the item's id as
-// "item_id" with every engagement event on the list.
-```
-
-Good to know:
-
-- The same payload and `RankingID` always give the same order, so keep one
-  `RankingID` per query and reuse it across pages. It defaults to a random
-  UUID.
-- A list is only interleaved (`res.InExperiment`) when the experiment is
-  running and targets the user. Otherwise the first ranker's list is served,
-  or `FallbackConfig`'s when the experiment is not in the payload, and no
-  exposure is reported. Set `Disabled` to skip interleaving for one call,
-  e.g. when the user picked a sort order.
-- Exposures are reported once per interleaved call, with no deduplication,
-  to the exposure callback and to the event logger and tracking plugins as
-  `gb.EventInterleaveExposure`.
-- `GetList` runs for both rankers at the same time. If the second ranker
-  fails, the first one's list is served; if the first fails, `Interleave`
-  returns its error.
-- `GetItemID` can be left out for string and integer items. Don't re-sort or
-  filter `res.Result`: the analysis only compares items that both rankers
-  competed for.
-- `Interleave` is safe for concurrent use. `GetList`, `GetItemID` and the
-  exposure callback are called concurrently when it is.
-- `gb.GetInterleaveRankers` and `gb.GetInterleaveRankersForKey` return every
-  ranker's config without evaluating targeting, e.g. for a job that
-  pre-computes rankings.
 
 ---
 

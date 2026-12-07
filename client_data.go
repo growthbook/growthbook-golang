@@ -15,9 +15,6 @@ type data struct {
 	features          FeatureMap
 	savedGroups       condition.SavedGroups
 	contextualBandits ContextualBanditDefinitions
-	// interleavings is replaced whole on update and never modified in place,
-	// so an evaluation can keep reading the map it took under the lock
-	interleavings InterleavingDefinitions
 	// payloadJSON is the decrypted payload as JSON values, when the features
 	// came from JSON. ReducePayload reads it.
 	payloadJSON    map[string]any

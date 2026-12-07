@@ -33,8 +33,6 @@ type Client struct {
 	eventLogger          EventLogger
 	logger               *slog.Logger
 	extraData            any
-	// interleaveExposureCallback is called for every interleaved impression
-	interleaveExposureCallback InterleaveExposureCallback
 	// StickyBucketService for storing experiment assignments
 	stickyBucketService StickyBucketService
 
@@ -268,36 +266,12 @@ func (client *Client) applyApiResponse(resp *FeatureApiResponse) (bool, time.Tim
 			banditsPresent = true
 		}
 	}
-	// Interleavings: empty or null clears the definitions, and a section that
-	// fails to decrypt is ignored. Unlike the other sections, an absent one
-	// only keeps the previous definitions when the features are absent too.
-	// A definition is served through its "$interleave:" feature, and the API
-	// leaves the section out once no interleaving runs, so definitions kept
-	// past a features update would outlive their flags.
-	interleavings := resp.Interleavings
-	interleavingsPresent := interleavings != nil
-	interleavingsDropped := featuresPresent && !interleavingsPresent && resp.EncryptedInterleavings == ""
-	if interleavingsDropped {
-		interleavings = InterleavingDefinitions{}
-		interleavingsPresent = true
-	}
-	if resp.EncryptedInterleavings != "" {
-		interleavingsJSON, err := client.data.decrypt(resp.EncryptedInterleavings)
-		if err == nil {
-			err = json.Unmarshal([]byte(interleavingsJSON), &interleavings)
-		}
-		if err != nil {
-			client.logger.Warn("Ignoring undecodable encrypted interleavings, keeping the previous definitions", "error", err)
-		} else {
-			interleavingsPresent = true
-		}
-	}
 	// A payload that carries no section at all - or only a section that could
 	// not be decoded - applies nothing. It is still a valid no-op response
 	// (section-presence semantics), so it is not an error, but it must not be
 	// reported as an update: a malformed SSE event that omits "features" would
 	// otherwise look like a successful refresh to the refresh handler.
-	applied := featuresPresent || savedGroupsPresent || banditsPresent || interleavingsPresent
+	applied := featuresPresent || savedGroupsPresent || banditsPresent
 	if !applied {
 		client.logger.Warn("Api response contains nothing to apply, keeping current data",
 			"dateUpdated", resp.DateUpdated)
@@ -324,14 +298,6 @@ func (client *Client) applyApiResponse(resp *FeatureApiResponse) (bool, time.Tim
 			// An explicit null, or junk the decoder reads as none, clears them
 			payloadJSON["contextualBandits"] = map[string]any{}
 		}
-		if interleavingsDropped {
-			// Present and null, so the merge doesn't keep the previous section
-			payloadJSON["interleavings"] = nil
-		} else if !interleavingsPresent {
-			delete(payloadJSON, "interleavings")
-		} else if _, ok := payloadJSON["interleavings"].(map[string]any); !ok {
-			payloadJSON["interleavings"] = map[string]any{}
-		}
 	}
 	client.data.withLock(func(d *data) error {
 		if payloadJSON != nil {
@@ -350,9 +316,6 @@ func (client *Client) applyApiResponse(resp *FeatureApiResponse) (bool, time.Tim
 		if banditsPresent {
 			d.contextualBandits = bandits
 			d.banditsFromCode = false
-		}
-		if interleavingsPresent {
-			d.interleavings = interleavings
 		}
 		d.dateUpdated = resp.DateUpdated
 		return nil
@@ -389,7 +352,6 @@ func (client *Client) decryptedPayloadJSON(resp *FeatureApiResponse) map[string]
 		"features":          "encryptedFeatures",
 		"savedGroups":       "encryptedSavedGroups",
 		"contextualBandits": "encryptedContextualBandits",
-		"interleavings":     "encryptedInterleavings",
 		"experiments":       "encryptedExperiments",
 	} {
 		encrypted, _ := payload[encryptedKey].(string)
@@ -419,15 +381,11 @@ func mergePayloadJSON(prev, update map[string]any) map[string]any {
 	for k, v := range update {
 		merged[k] = v
 	}
-	for _, section := range []string{"features", "savedGroups", "contextualBandits", "interleavings", "experiments"} {
+	for _, section := range []string{"features", "savedGroups", "contextualBandits", "experiments"} {
 		v, ok := merged[section]
 		if (!ok || (section == "experiments" && v == nil)) && prev[section] != nil {
 			merged[section] = prev[section]
 		}
-	}
-	// A features update without interleavings drops them (see applyApiResponse)
-	if v, ok := merged["interleavings"]; ok && v == nil {
-		delete(merged, "interleavings")
 	}
 	return merged
 }
@@ -598,7 +556,6 @@ func (client *Client) evaluator(ctx context.Context) (evaluator, []Plugin) {
 		features:          client.data.features,
 		savedGroups:       client.data.savedGroups,
 		contextualBandits: client.data.contextualBandits,
-		interleavings:     client.data.interleavings,
 		client:            client,
 		ctx:               ctx,
 	}
