@@ -511,18 +511,106 @@ Good to know:
 
 ---
 
-### Interleaving rankers
+### Interleaving
 
-An interleaving experiment compares two rankers by mixing their results into
-one list. This SDK doesn't interleave yet, but it reads the experiments from
-the SDK payload (encrypted payloads supported), so a background job can
-pre-compute rankings for rankers that are too slow for the request path.
+Interleaving experiments (an Enterprise feature, in private beta) compare two
+rankers, e.g. two search or recommendation algorithms. Instead of splitting
+users between them, `Interleave` merges both rankers' lists into one with
+team-draft interleaving every time a list is shown, and reports which ranker
+contributed each item. Definitions arrive in the SDK payload alongside
+features (encrypted payloads supported).
+
+```go
+type RankerConfig struct {
+	AlgorithmVersion string `json:"algorithmVersion"`
+}
+
+type Product struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+user, _ := client.WithAttributes(gb.Attributes{"id": userID})
+res, err := gb.Interleave(ctx, user, gb.InterleaveOptions[Product, RankerConfig]{
+	Key: "search-ranking",
+	// Called once per ranker with its config from GrowthBook
+	GetList: func(ctx context.Context, config RankerConfig) ([]Product, error) {
+		return rankingService.Rank(ctx, query, config)
+	},
+	// What GetList gets while the experiment isn't running
+	FallbackConfig: RankerConfig{AlgorithmVersion: "v1"},
+})
+if err != nil {
+	return err // the list to serve couldn't be fetched
+}
+// Show res.Result in order
+
+// On a click, or any other engagement with an item of the list
+user.LogEvent(ctx, "Product Clicked", res.EventProperties(product.ID))
+```
+
+That is all it takes with the [tracking plugin](#tracking) or an event logger
+installed: exposures are reported through it as `gb.EventInterleaveExposure`,
+and `EventProperties` carries the ids the analysis joins engagement on.
+
+The options you can add:
+
+| Option | Default | Use it to |
+| --- | --- | --- |
+| `RankingID` | a random UUID | Keep one id per query and reuse it across pages: the same payload and `RankingID` always give the same order |
+| `GetItemID` | the item itself for strings and integers; for structs, the field tagged `json:"id"`, or else named `ID` | Name the id yourself, e.g. `func(p Product) string { return p.SKU }` |
+| `MaxItems` | no cap | Draft only the first page of long lists |
+| `Disabled` | `false` | Skip interleaving for one call, e.g. when the user picked a sort order |
+
+To send exposures to your own warehouse, set a callback on the client:
+
+```go
+client, _ := gb.NewClient(ctx,
+	gb.WithClientKey("sdk-abc123"),
+	gb.WithInterleaveExposureCallback(func(ctx context.Context, e *gb.InterleaveExposure, _ any) {
+		// e.ExperimentID, e.RankingID, e.HashValue and e.Items as one JSON array
+	}),
+)
+```
+
+Good to know:
+
+- A list is only interleaved (`res.InExperiment`) when the experiment is
+  running and targets the user. Otherwise the first ranker's list is served,
+  or `FallbackConfig`'s when the experiment is not in the payload, and no
+  exposure is reported. `res.Reason` says why, e.g.
+  `gb.InterleaveReasonNoExperiment` for a mistyped key or a payload that
+  hasn't loaded, and `gb.InterleaveReasonNoHashAttribute` for a client
+  without the user's attributes.
+- `FallbackConfig` left unset is the zero value of your config type, so set
+  it unless `GetList` ranks sensibly with an empty config.
+- Exposures are reported once per interleaved call, with no deduplication.
+  With no event logger, tracking plugin or callback to take them, the client
+  logs a warning once.
+- `GetList` runs for both rankers at the same time, on two goroutines, so
+  anything it shares between the two calls must be safe for concurrent use.
+  `Interleave` waits for both, so a slow ranker slows the request: have
+  `GetList` honor `ctx` and bound it with a timeout.
+- If the second ranker fails or panics, the first one's list is served; if
+  the first fails or panics, `Interleave` returns an error.
+- Every item needs an id. With no `GetItemID` and an item type that has no
+  id field, `Interleave` returns `gb.ErrInterleaveItemID`.
+- Don't re-sort or filter `res.Result`: the analysis only compares items
+  that both rankers competed for.
+- `Interleave` is safe for concurrent use. `GetList`, `GetItemID` and the
+  exposure callback are called concurrently when it is.
+
+#### Pre-computing rankings
+
+A background job can pre-compute rankings for rankers that are too slow for
+the request path, since the experiments are in the SDK payload.
 
 `gb.InterleaveRankers[C](client)` returns the rankers of every interleaving
 experiment, keyed by experiment key, with the control ranker first.
 `gb.InterleaveRankersForKey[C](client, key)` returns them for one experiment.
 Each ranker has a `Key` (the variation reported on exposures) and a `Config`
-already decoded into `C`, your own config type.
+already decoded into `C`, the same config type you give `Interleave`. Neither
+evaluates a user or reports an exposure.
 
 ```go
 type RankerConfig struct {

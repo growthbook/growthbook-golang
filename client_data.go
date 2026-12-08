@@ -45,6 +45,9 @@ type data struct {
 	// warnedMissingRemoteGroupIDs is set once the missing ids warning is
 	// logged, for the client and all its children
 	warnedMissingRemoteGroupIDs atomic.Bool
+	// warnedNoInterleaveConsumer is set once the warning that interleave
+	// exposures go nowhere is logged, for the client and all its children
+	warnedNoInterleaveConsumer atomic.Bool
 }
 
 // setSavedGroups replaces the saved groups. Call it with the lock held, or
