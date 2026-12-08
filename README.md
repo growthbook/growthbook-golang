@@ -518,11 +518,11 @@ one list. This SDK doesn't interleave yet, but it reads the experiments from
 the SDK payload (encrypted payloads supported), so a background job can
 pre-compute rankings for rankers that are too slow for the request path.
 
-`InterleaveRankers()` returns the rankers of every interleaving experiment,
-keyed by experiment key, with the control ranker first.
-`InterleaveRankersForKey(key)` returns them for one experiment. Each ranker
-has a `Key` (the variation reported on exposures) and a `Config`, and
-`DecodeConfig` decodes the config into your own type.
+`gb.InterleaveRankers[C](client)` returns the rankers of every interleaving
+experiment, keyed by experiment key, with the control ranker first.
+`gb.InterleaveRankersForKey[C](client, key)` returns them for one experiment.
+Each ranker has a `Key` (the variation reported on exposures) and a `Config`
+already decoded into `C`, your own config type.
 
 ```go
 type RankerConfig struct {
@@ -535,18 +535,18 @@ func cacheKey(userID string, config RankerConfig) string {
 }
 
 // Background job: warm the cache for every ranker that could be served
-for _, rankers := range client.InterleaveRankers() {
+experiments, err := gb.InterleaveRankers[RankerConfig](client)
+if err != nil {
+    log.Print(err) // names the experiments whose config doesn't fit RankerConfig
+}
+for _, rankers := range experiments {
     for _, ranker := range rankers {
-        var config RankerConfig
-        if err := ranker.DecodeConfig(&config); err != nil {
-            return err
-        }
-        lists, err := rankingService.RankBatch(ctx, userIDs, config)
+        lists, err := rankingService.RankBatch(ctx, userIDs, ranker.Config)
         if err != nil {
             return err
         }
         for userID, list := range lists {
-            rankingCache.Set(cacheKey(userID, config), list)
+            rankingCache.Set(cacheKey(userID, ranker.Config), list)
         }
     }
 }
@@ -563,7 +563,7 @@ func getList(ctx context.Context, userID string, config RankerConfig) ([]Product
 Good to know:
 
 - The server sends interleavings only to SDK connections whose SDK version
-  supports them. Without that, both methods return nothing.
+  supports them. Without that, both functions return nothing.
 - Targeting is not evaluated. You get every ranker that could be served to
   someone, which is what a batch job needs, not what one user gets.
 - Always fall back to the ranker on a cache miss. A config can change the
@@ -573,7 +573,11 @@ Good to know:
   archived experiment leaves the payload and stops being returned.
 - An experiment is skipped when it doesn't have exactly two rankers, or when
   its `$interleave:` feature isn't in the payload.
-- The result is a copy, so changing it doesn't affect the client.
+- An experiment whose config doesn't decode into `C` is left out of
+  `InterleaveRankers` and named in the error; the others are still returned.
+  Use `InterleaveRankersForKey` when experiments have different config types.
+- Configs are decoded from the payload's JSON straight into `C`, so nothing
+  is lost on the way, e.g. the digits of a 64-bit id in an `int64` field.
 
 ---
 
