@@ -80,6 +80,15 @@ type TrackingPluginConfig struct {
 	// is used.
 	Logger *slog.Logger
 
+	// DisableFeatureUsageEvents drops the built-in [EventFeatureEvaluated]
+	// events, which are by far the noisiest stream. Experiment views and
+	// custom events are unaffected. It is the Go equivalent of the JS
+	// plugin's enableFeatureUsageEvents: false, inverted so the zero value
+	// keeps the default (enabled). Like the JS plugin, it matches on the
+	// event name, so a custom event logged via [Client.LogEvent] under the
+	// name [EventFeatureEvaluated] is dropped as well.
+	DisableFeatureUsageEvents bool
+
 	// EventFilter, if set, is called for every event before it is
 	// queued; returning false drops the event. It is the Go equivalent
 	// of the JS plugin's eventFilter. The filter runs synchronously on
@@ -185,10 +194,14 @@ func (p *GrowthBookTrackingPlugin) OnFeatureEvaluated(ctx context.Context, featu
 // logged via [Client.LogEvent]. The payload mirrors the EventPayload shape
 // used by the JS and Python tracking plugins (sdk-js
 // plugins/growthbook-tracking.ts getEventPayload).
-// No-op if the plugin was not successfully initialized, and skips events
-// rejected by [TrackingPluginConfig.EventFilter].
+// No-op if the plugin was not successfully initialized. Skips feature usage
+// events when [TrackingPluginConfig.DisableFeatureUsageEvents] is set, then
+// events rejected by [TrackingPluginConfig.EventFilter].
 func (p *GrowthBookTrackingPlugin) OnEvent(ctx context.Context, eventName string, properties EventProperties, userCtx *EventUserContext) {
 	if !p.initialized {
+		return
+	}
+	if p.config.DisableFeatureUsageEvents && eventName == EventFeatureEvaluated {
 		return
 	}
 	if properties == nil {
