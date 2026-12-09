@@ -3,6 +3,7 @@ package condition
 import (
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/growthbook/growthbook-golang/internal/value"
@@ -70,6 +71,34 @@ func TestNaNAttributeFailsNumericLimit(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(`{"score":{"$lte":0}}`), &c))
 	require.False(t, c.Eval(value.ObjValue{"score": value.Num(math.NaN())}, nil))
 	require.True(t, c.Eval(value.ObjValue{"score": value.Num(-1)}, nil))
+}
+
+// Attributes decoded with json.Decoder.UseNumber hold json.Number,
+// which must be evaluated as numbers, not strings (issue #121). Integers
+// above 2^53 - 1 stay strings, so big IDs keep matching exactly.
+func TestJSONNumberAttributes(t *testing.T) {
+	dec := json.NewDecoder(strings.NewReader(`{"age": 5, "tags": [1, 2], "nested": {"n": 7}, "id": 12345678901234567890}`))
+	dec.UseNumber()
+	var attrs map[string]any
+	require.NoError(t, dec.Decode(&attrs))
+	actual := value.New(attrs)
+
+	for _, cond := range []string{
+		`{"age": {"$gt": 3}}`,
+		`{"age": {"$eq": 5}}`,
+		`{"age": 5}`,
+		`{"age": {"$type": "number"}}`,
+		`{"tags": {"$elemMatch": {"$gt": 1}}}`,
+		`{"nested.n": {"$gte": 7}}`,
+		`{"id": "12345678901234567890"}`,
+		`{"id": {"$type": "string"}}`,
+	} {
+		t.Run(cond, func(t *testing.T) {
+			var c Base
+			require.NoError(t, json.Unmarshal([]byte(cond), &c))
+			require.True(t, c.Eval(actual, nil))
+		})
+	}
 }
 
 func TestCompare(t *testing.T) {
