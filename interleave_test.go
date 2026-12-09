@@ -236,8 +236,8 @@ func TestInterleavingPayloadSectionSemantics(t *testing.T) {
 
 	t.Run("a payload with only the section counts as an update", func(t *testing.T) {
 		client := interleaveClient(t, interleaveFlagJSON, `{}`)
-		applied, _, err := client.applyApiResponseJSON(`{
-			"interleavings": ` + interleaveDefsJSON + `,
+		applied, _, err := client.applyApiResponseJSON(context.Background(), `{
+			"interleavings": `+interleaveDefsJSON+`,
 			"dateUpdated": "2030-01-02T00:00:00Z"
 		}`)
 		require.NoError(t, err)
@@ -248,8 +248,8 @@ func TestInterleavingPayloadSectionSemantics(t *testing.T) {
 	t.Run("an explicit empty or null section clears them, even without features", func(t *testing.T) {
 		for _, section := range []string{`{}`, `null`, `[]`} {
 			client := interleaveClient(t, interleaveFlagJSON, interleaveDefsJSON)
-			applied, _, err := client.applyApiResponseJSON(`{
-				"interleavings": ` + section + `,
+			applied, _, err := client.applyApiResponseJSON(context.Background(), `{
+				"interleavings": `+section+`,
 				"dateUpdated": "2030-01-02T00:00:00Z"
 			}`)
 			require.NoError(t, err)
