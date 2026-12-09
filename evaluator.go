@@ -11,12 +11,16 @@ import (
 )
 
 type evaluator struct {
-	features          FeatureMap
-	savedGroups       condition.SavedGroups
-	contextualBandits ContextualBanditDefinitions
-	evaluated         stack[string]
-	client            *Client
-	ctx               context.Context
+	features FeatureMap
+	// remoteFeaturesPending is set in remote-eval mode until features are
+	// loaded. They are loaded on first use, so an evaluation that reads no
+	// feature (an inline experiment without prerequisites) makes no request.
+	remoteFeaturesPending bool
+	savedGroups           condition.SavedGroups
+	contextualBandits     ContextualBanditDefinitions
+	evaluated             stack[string]
+	client                *Client
+	ctx                   context.Context
 	// conditionAttributes are the attributes targeting conditions see: the
 	// client's, with its remote group ids
 	conditionAttributes value.ObjValue
@@ -39,6 +43,18 @@ func (e *evaluator) evalFeature(key string) *FeatureResult {
 	return res
 }
 
+// feature returns the definition of feature key, first loading the
+// remote-evaluated features if they are still pending.
+func (e *evaluator) feature(key string) *Feature {
+	if e.remoteFeaturesPending {
+		e.remoteFeaturesPending = false
+		// Server-evaluated features for this client's attributes; none when
+		// loading failed. This may make a network request.
+		e.features = e.client.maybeLoadRemoteEval(e.ctx)
+	}
+	return e.features[key]
+}
+
 func (e *evaluator) doEvalFeature(key string) *FeatureResult {
 	if e.evaluated.has(key) {
 		return getFeatureResult(nil, CyclicPrerequisiteResultSource, "", nil, nil)
@@ -46,7 +62,7 @@ func (e *evaluator) doEvalFeature(key string) *FeatureResult {
 	e.evaluated.push(key)
 	defer e.evaluated.pop()
 
-	feature := e.features[key]
+	feature := e.feature(key)
 	if feature == nil {
 		return getFeatureResult(nil, UnknownFeatureResultSource, "", nil, nil)
 	}
@@ -460,6 +476,24 @@ func (e *evaluator) evalRule(featureId string, rule *FeatureRule) *FeatureResult
 
 		if !e.isIncludedInRollout(featureId, rule) {
 			return nil
+		}
+
+		// A remotely evaluated experiment: the server assigned a variation
+		// without knowing this client is disabled or in QA mode, where
+		// runExperiment puts the user in no variation. Skip the rule like a
+		// local experiment rule the user is not in, so the feature falls
+		// through to its later rules or default, and nothing is tracked.
+		if len(rule.Tracks) > 0 && (!e.client.enabled || e.client.qaMode) {
+			return nil
+		}
+
+		// Otherwise report the assignments the server made (JS SDK parity,
+		// core.ts evalFeature fires onExperimentViewed for each of
+		// rule.tracks).
+		for _, t := range rule.Tracks {
+			if t.Experiment != nil && t.Result != nil {
+				e.recordExperiment(t.Experiment, t.Result)
+			}
 		}
 
 		return getFeatureResult(rule.Force, ForceResultSource, rule.Id, nil, nil)

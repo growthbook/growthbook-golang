@@ -17,6 +17,11 @@ const defaultApiHost = "https://cdn.growthbook.io"
 
 var (
 	ErrNoDecryptionKey = errors.New("no decryption key provided")
+
+	ErrRemoteEvalNoClientKey    = errors.New("remote eval requires a client key")
+	ErrRemoteEvalDecryptionKey  = errors.New("remote eval is not compatible with a decryption key")
+	ErrRemoteEvalWithDataSource = errors.New("remote eval is not compatible with a poll/SSE data source")
+	ErrRemoteEvalCloudHost      = errors.New("remote eval is not available on GrowthBook Cloud; set WithApiHost to a self-hosted GrowthBook Proxy or remote evaluation endpoint")
 )
 
 // Client is a GrowthBook SDK client.
@@ -33,6 +38,16 @@ type Client struct {
 	eventLogger          EventLogger
 	logger               *slog.Logger
 	extraData            any
+
+	// remoteEval, when true, evaluates features on a remote endpoint
+	// (/api/eval/{clientKey}) instead of locally. cacheKeyAttributes limits
+	// which attributes trigger a new remote request.
+	remoteEval          bool
+	cacheKeyAttributes  []string
+	remoteEvalTTL       time.Duration
+	remoteEvalCacheSize int
+	remoteEvalTimeout   time.Duration
+
 	// StickyBucketService for storing experiment assignments
 	stickyBucketService StickyBucketService
 
@@ -87,6 +102,12 @@ func NewClient(ctx context.Context, opts ...ClientOption) (*Client, error) {
 		}
 	}
 
+	if client.remoteEval {
+		if err := client.validateRemoteEval(); err != nil {
+			return nil, err
+		}
+	}
+
 	// Initialize plugins. Errors are logged but do not prevent client
 	// creation — plugin functionality must never interfere with SDK
 	// evaluation. Plugins that fail Init are kept in the list but must
@@ -133,6 +154,9 @@ func defaultClient() *Client {
 		logger:                  slog.Default(),
 		attributes:              value.ObjValue{},
 		stickyBucketAssignments: newStickyBucketCache(defaultStickyBucketCacheSize),
+		remoteEvalTTL:           defaultRemoteEvalTTL,
+		remoteEvalCacheSize:     defaultRemoteEvalCacheSize,
+		remoteEvalTimeout:       defaultRemoteEvalTimeout,
 	}
 }
 
@@ -454,7 +478,14 @@ func (client *Client) UpdateFromApiResponseJSON(respJSON string) error {
 // RefreshFeatures immediately fetches the latest features from the GrowthBook API
 // and updates the client. Useful in manual mode when no background datasource is
 // configured and the caller wants to control when features are refreshed.
+// In remote-eval mode it re-fetches the server-evaluated features
+// for the client's attributes, bypassing the TTL.
 func (client *Client) RefreshFeatures(ctx context.Context) error {
+	if client.remoteEval {
+		applied, dateUpdated, err := client.refreshRemoteEval(ctx)
+		client.notifyRefreshOutcome(ctx, RefreshSourceManual, applied, dateUpdated, err)
+		return err
+	}
 	resp, err := client.CallFeatureApi(ctx, "")
 	if err != nil {
 		client.notifyRefresh(ctx, RefreshResult{Source: RefreshSourceManual, Error: err})
@@ -569,7 +600,13 @@ func featureEvaluatedProperties(key string, res *FeatureResult) EventProperties 
 	}
 }
 
+// Features returns the client's feature definitions. In remote-eval mode it
+// returns the server-evaluated features cached for the client's attributes,
+// or nil until they are loaded (EnsureLoaded, EvalFeature or RefreshFeatures).
 func (client *Client) Features() FeatureMap {
+	if client.remoteEval {
+		return client.remoteEvalFeatures()
+	}
 	return client.data.getFeatures()
 }
 
@@ -595,25 +632,34 @@ func (client *Client) Logger() *slog.Logger {
 // returned by value so it can stay on the caller's stack.
 func (client *Client) evaluator(ctx context.Context) (evaluator, []Plugin) {
 	client.data.mu.RLock()
-	e := evaluator{
-		features:          client.data.features,
-		savedGroups:       client.data.savedGroups,
-		contextualBandits: client.data.contextualBandits,
-		client:            client,
-		ctx:               ctx,
-	}
+	features := client.data.features
+	savedGroups := client.data.savedGroups
+	contextualBandits := client.data.contextualBandits
+	plugins := client.data.plugins
 	remoteGroups := client.data.remoteGroups
 	remoteGroupIDs := client.currentRemoteGroupIDs(remoteGroups, client.data.savedGroupsVersion)
-	e.conditionAttributes = client.conditionAttributes(remoteGroupIDs)
+	conditionAttributes := client.conditionAttributes(remoteGroupIDs)
+	client.data.mu.RUnlock()
+	client.warnIfRemoteGroupIDsMissing(remoteGroups, remoteGroupIDs)
+
+	e := evaluator{
+		features: features,
+		// In remote-eval mode the features are the server-evaluated set for
+		// this client's attributes, loaded on first use (see feature), so an
+		// evaluation that reads none never waits on the network.
+		remoteFeaturesPending: client.remoteEval,
+		savedGroups:           savedGroups,
+		contextualBandits:     contextualBandits,
+		conditionAttributes:   conditionAttributes,
+		client:                client,
+		ctx:                   ctx,
+	}
 	// Plugins and the event logger consume both exposures and feature usage;
 	// the tracking buffer and ExperimentCallback only exposures, and
 	// FeatureUsageCallback only feature usage (see fireTracking).
-	plugins := client.data.plugins
 	both := client.eventLogger != nil || len(plugins) > 0
 	e.recordingExperiments = both || client.experimentCallback != nil || client.trackingBuffer != nil
 	e.recordingFeatureUsage = both || client.featureUsageCallback != nil
-	client.data.mu.RUnlock()
-	client.warnIfRemoteGroupIDsMissing(remoteGroups, remoteGroupIDs)
 	return e, plugins
 }
 
