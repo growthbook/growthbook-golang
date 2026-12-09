@@ -995,3 +995,42 @@ func TestTrackingPluginDisableFeatureUsageEventsLeavesOtherConsumers(t *testing.
 	require.Empty(t, byName[EventFeatureEvaluated])
 	require.Contains(t, logged, EventFeatureEvaluated)
 }
+
+// As in the JS plugin, DisableFeatureUsageEvents is checked before
+// EventFilter, so the filter never sees the events it drops.
+func TestTrackingPluginDisabledFeatureUsageNeverReachesEventFilter(t *testing.T) {
+	srv, reqs, mu := newTestIngestor(t)
+	defer srv.Close()
+
+	var seenMu sync.Mutex
+	var seen []string
+	ctx := context.Background()
+	client, err := NewClient(ctx,
+		WithClientKey("sdk-test-key"),
+		WithAttributes(Attributes{"id": "user-1"}),
+		WithGrowthBookTracking(TrackingPluginConfig{
+			IngestorHost:              srv.URL,
+			BatchSize:                 10,
+			DisableFeatureUsageEvents: true,
+			EventFilter: func(e TrackingEventData) bool {
+				seenMu.Lock()
+				defer seenMu.Unlock()
+				seen = append(seen, e.EventName)
+				return true
+			},
+		}),
+	)
+	require.NoError(t, err)
+	require.NoError(t, client.SetJSONFeatures(`{"flag": {"defaultValue": true}}`))
+
+	client.EvalFeature(ctx, "flag")
+	client.LogEvent(ctx, "custom", nil)
+	require.NoError(t, client.Close())
+
+	seenMu.Lock()
+	defer seenMu.Unlock()
+	require.Equal(t, []string{"custom"}, seen)
+	byName := eventsByName(t, getRequests(reqs, mu), "sdk-test-key")
+	require.Empty(t, byName[EventFeatureEvaluated])
+	require.Len(t, byName["custom"], 1)
+}
