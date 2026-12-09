@@ -930,3 +930,31 @@ func TestRemoteEvalRefreshDiscardedForANewerLoadReportsNotModified(t *testing.T)
 	require.False(t, results[0].Updated)
 	require.True(t, results[0].DateUpdated.IsZero())
 }
+
+// RunExperiment loads remote features only when the experiment reads one, so
+// an inline experiment without prerequisites never waits on the endpoint.
+func TestRemoteEvalInlineExperimentLoadsFeaturesOnlyForPrerequisites(t *testing.T) {
+	ctx := context.Background()
+	experiment := func(t *testing.T, js string) *Experiment {
+		var exp Experiment
+		require.NoError(t, json.Unmarshal([]byte(js), &exp))
+		return &exp
+	}
+
+	t.Run("no prerequisites makes no request", func(t *testing.T) {
+		ts, sent := remoteEvalRecordingServer(t, http.StatusOK, `{"features":{}}`)
+		client := newRemoteEvalClient(t, ts, WithAttributes(Attributes{"id": "u1"}))
+		res := client.RunExperiment(ctx, experiment(t, `{"key":"exp","variations":[0,1]}`))
+		require.True(t, res.InExperiment)
+		require.Empty(t, sent())
+	})
+
+	t.Run("a feature prerequisite loads remote features", func(t *testing.T) {
+		ts, sent := remoteEvalRecordingServer(t, http.StatusOK, `{"features":{"parent":{"defaultValue":true}}}`)
+		client := newRemoteEvalClient(t, ts, WithAttributes(Attributes{"id": "u1"}))
+		res := client.RunExperiment(ctx, experiment(t, `{"key":"exp","variations":[0,1],
+			"parentConditions":[{"id":"parent","condition":{"value":true}}]}`))
+		require.True(t, res.InExperiment)
+		require.Len(t, sent(), 1)
+	})
+}

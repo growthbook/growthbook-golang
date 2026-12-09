@@ -642,20 +642,17 @@ func (client *Client) evaluator(ctx context.Context) (evaluator, []Plugin) {
 	client.data.mu.RUnlock()
 	client.warnIfRemoteGroupIDsMissing(remoteGroups, remoteGroupIDs)
 
-	// In remote-eval mode the features are the server-evaluated set for this
-	// client's attributes, loaded lazily; none when loading failed. This may
-	// make a network request, so it runs after the lock is released.
-	if client.remoteEval {
-		features = client.maybeLoadRemoteEval(ctx)
-	}
-
 	e := evaluator{
-		features:            features,
-		savedGroups:         savedGroups,
-		contextualBandits:   contextualBandits,
-		conditionAttributes: conditionAttributes,
-		client:              client,
-		ctx:                 ctx,
+		features: features,
+		// In remote-eval mode the features are the server-evaluated set for
+		// this client's attributes, loaded on first use (see feature), so an
+		// evaluation that reads none never waits on the network.
+		remoteFeaturesPending: client.remoteEval,
+		savedGroups:           savedGroups,
+		contextualBandits:     contextualBandits,
+		conditionAttributes:   conditionAttributes,
+		client:                client,
+		ctx:                   ctx,
 	}
 	// Plugins and the event logger consume both exposures and feature usage;
 	// the tracking buffer and ExperimentCallback only exposures, and
