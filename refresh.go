@@ -111,6 +111,11 @@ func (client *Client) fetchFeatures(ctx context.Context, etag string, mode Refre
 func (client *Client) fetchFeaturesWith(ctx context.Context, etag string, mode RefreshMode, policy RetryPolicy) (*FeatureApiResponse, error) {
 	for attempt := 1; ; attempt++ {
 		resp, err := client.callFeatureApi(ctx, etag, mode)
+		if err != nil && ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
+			// ctx ended after the request failed on its own: report both, so
+			// a caller sees the cancellation as with any other stopped retry.
+			return resp, errors.Join(ctx.Err(), err)
+		}
 		if err == nil || attempt >= policy.MaxAttempts || ctx.Err() != nil || !isRetryableFetchError(err) {
 			return resp, err
 		}

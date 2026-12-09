@@ -520,3 +520,30 @@ func TestRefreshHandlerCanRetryAFailedRefresh(t *testing.T) {
 		RefreshResult{Source: RefreshSourceManual, Updated: true, DateUpdated: dateUpdated},
 	)
 }
+
+// cancelOn503 answers 503 and cancels the request's caller in the same step,
+// so the context ends after the request failed on its own.
+type cancelOn503 struct{ cancel context.CancelFunc }
+
+func (c cancelOn503) RoundTrip(*http.Request) (*http.Response, error) {
+	c.cancel()
+	return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody, Header: http.Header{}}, nil
+}
+
+func TestFetchReportsACancellationThatFollowsAFailedRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client, err := NewClient(context.Background(),
+		withSilentTestLogger(),
+		WithHttpClient(&http.Client{Transport: cancelOn503{cancel}}),
+		WithApiHost("https://example.com"),
+		WithClientKey("somekey"),
+		WithRetryPolicy(fastRetry))
+	require.NoError(t, err)
+
+	_, err = client.fetchFeatures(ctx, "", RefreshDefault)
+	require.ErrorIs(t, err, context.Canceled)
+	var apiErr *FeatureApiError
+	require.ErrorAs(t, err, &apiErr, "the failed request is still reported")
+	require.Equal(t, http.StatusServiceUnavailable, apiErr.StatusCode)
+}
