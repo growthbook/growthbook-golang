@@ -180,6 +180,50 @@ func TestPartialUpdatesMergeIntoCache(t *testing.T) {
 	}
 }
 
+// The cache keeps interleavings exactly when the client does: a partial update
+// without features keeps them, and features without the section drop them.
+func TestCacheFollowsClientInterleavings(t *testing.T) {
+	full := `{"features":` + interleaveFlagJSON + `,"interleavings":` + interleaveDefsJSON + `,"dateUpdated":"2030-01-01T00:00:00Z"}`
+
+	tests := []struct {
+		name     string
+		update   string
+		wantKept bool
+	}{
+		{"a bandit-only update keeps them", `{"contextualBandits":{},"dateUpdated":"2030-01-02T00:00:00Z"}`, true},
+		{"a groups-only update keeps them", `{"savedGroups":{"g":["a"]},"dateUpdated":"2030-01-02T00:00:00Z"}`, true},
+		{"features without the section drop them", `{"features":` + interleaveFlagJSON + `,"dateUpdated":"2030-01-02T00:00:00Z"}`, false},
+		{"an empty section clears them", `{"interleavings":{},"dateUpdated":"2030-01-02T00:00:00Z"}`, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cache := NewInMemoryFeatureCache()
+			opts := []ClientOption{
+				withSilentTestLogger(),
+				WithApiHost("https://example.com"),
+				WithClientKey("k"),
+				WithFeatureCache(cache),
+			}
+			client, err := NewClient(ctx, opts...)
+			require.NoError(t, err)
+			require.NoError(t, client.UpdateFromApiResponseJSON(full))
+			require.NoError(t, client.UpdateFromApiResponseJSON(tt.update))
+			if tt.wantKept {
+				require.Equal(t, interleaveTestRankers, client.InterleaveRankersForKey("search"))
+			} else {
+				require.Empty(t, client.InterleaveRankers())
+			}
+
+			// A client seeded from the cache sees what the live client sees.
+			seeded, err := NewClient(ctx, opts...)
+			require.NoError(t, err)
+			require.Equal(t, client.InterleaveRankers(), seeded.InterleaveRankers())
+			require.Equal(t, client.data.interleavings, seeded.data.interleavings)
+		})
+	}
+}
+
 // A payload without features is never cached on its own: a client seeded
 // from it would start with no features at all.
 func TestPayloadWithoutFeaturesIsNotCached(t *testing.T) {

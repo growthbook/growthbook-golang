@@ -119,13 +119,16 @@ var cacheSections = [...]struct{ plain, encrypted string }{
 	{"features", "encryptedFeatures"},
 	{"savedGroups", "encryptedSavedGroups"},
 	{"contextualBandits", "encryptedContextualBandits"},
+	{"interleavings", "encryptedInterleavings"},
 }
 
 // appliedSections reports which payload sections an update applied.
-// experiments is set only when the client adopted the update's auto
+// interleavings is set when the client replaced its interleavings, or dropped
+// them because the update carried features but no interleavings. experiments
+// is set only when the client adopted the update's auto
 // experiments, i.e. they were present, decrypted and not null.
 type appliedSections struct {
-	features, savedGroups, bandits, experiments bool
+	features, savedGroups, bandits, interleavings, experiments bool
 }
 
 // experimentKeys are the auto experiments' plaintext and encrypted keys. Like
@@ -160,7 +163,7 @@ func mergeCacheSnapshot(snapshot, fields map[string]json.RawMessage, applied app
 	if snapshot == nil {
 		snapshot = make(map[string]json.RawMessage)
 	}
-	flags := [...]bool{applied.features, applied.savedGroups, applied.bandits}
+	flags := [...]bool{applied.features, applied.savedGroups, applied.bandits, applied.interleavings}
 	for i, s := range cacheSections {
 		if !flags[i] {
 			continue

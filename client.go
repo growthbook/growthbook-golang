@@ -325,7 +325,7 @@ func (client *Client) applyApiResponse(ctx context.Context, resp *FeatureApiResp
 		return false, dateUpdated, err
 	}
 	client.writeCache(ctx, resp, *sections)
-	return sections.features || sections.savedGroups || sections.bandits, dateUpdated, nil
+	return sections.features || sections.savedGroups || sections.bandits || sections.interleavings, dateUpdated, nil
 }
 
 // applyApiResponseData updates the client's shared data from an API response
@@ -502,6 +502,8 @@ func (client *Client) applyApiResponseData(resp *FeatureApiResponse) (*appliedSe
 		features:    featuresPresent,
 		savedGroups: savedGroupsPresent,
 		bandits:     banditsPresent,
+		// Replaced, or dropped by a payload with features but none
+		interleavings: interleavingsPresent || interleavingsCleared,
 		// Mirrors mergePayloadJSON: experiments that are absent, null or
 		// undecryptable keep the previous ones.
 		experiments: payloadJSON["experiments"] != nil,
