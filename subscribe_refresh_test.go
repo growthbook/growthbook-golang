@@ -374,6 +374,25 @@ func TestASubscriberMutatingContextualBanditsCannotChangeEvaluation(t *testing.T
 		"a subscriber's delete must not reach the client's contextual bandit definitions")
 }
 
+func TestASubscriberMutatingInterleavingsCannotChangeEvaluation(t *testing.T) {
+	client, err := NewClient(ctx, withSilentTestLogger())
+	require.NoError(t, err)
+
+	unsubscribe := client.SubscribeFeatureRefresh(func(_ context.Context, resp *FeatureApiResponse) {
+		delete(resp.Interleavings, "search")
+	})
+	defer unsubscribe()
+
+	require.NoError(t, client.UpdateFromApiResponseJSON(`{
+		"features": `+interleaveFlagJSON+`,
+		"interleavings": `+interleaveDefsJSON+`,
+		"dateUpdated": "2030-01-01T00:00:00Z"
+	}`))
+
+	require.Equal(t, interleaveTestRankers, client.InterleaveRankersForKey("search"),
+		"a subscriber's delete must not reach the client's interleavings")
+}
+
 type refreshCtxKey struct{}
 
 func TestRefreshFeaturesPassesItsContextToSubscribers(t *testing.T) {

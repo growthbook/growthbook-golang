@@ -195,6 +195,14 @@ func detachResponse(resp *FeatureApiResponse) *FeatureApiResponse {
 		detached.ContextualBandits = bandits
 	}
 
+	if resp.Interleavings != nil {
+		interleavings := make(InterleavingDefinitions, len(resp.Interleavings))
+		for key, def := range resp.Interleavings {
+			interleavings[key] = def
+		}
+		detached.Interleavings = interleavings
+	}
+
 	return &detached
 }
 
