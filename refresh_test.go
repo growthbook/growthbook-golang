@@ -547,3 +547,40 @@ func TestFetchReportsACancellationThatFollowsAFailedRequest(t *testing.T) {
 	require.ErrorAs(t, err, &apiErr, "the failed request is still reported")
 	require.Equal(t, http.StatusServiceUnavailable, apiErr.StatusCode)
 }
+
+// answer429 answers 429 and signals each response it has handed back.
+type answer429 struct{ answered chan struct{} }
+
+func (a answer429) RoundTrip(*http.Request) (*http.Response, error) {
+	defer func() { a.answered <- struct{}{} }()
+	return &http.Response{StatusCode: http.StatusTooManyRequests, Body: http.NoBody, Header: http.Header{}}, nil
+}
+
+func TestFetchReportsACancellationDuringBackoff(t *testing.T) {
+	transport := answer429{answered: make(chan struct{}, 10)}
+	client, err := NewClient(context.Background(),
+		withSilentTestLogger(),
+		WithHttpClient(&http.Client{Transport: transport}),
+		WithApiHost("https://example.com"),
+		WithClientKey("somekey"),
+		WithRetryPolicy(RetryPolicy{MaxAttempts: 5, InitialDelay: time.Hour, MaxDelay: time.Hour}))
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	errc := make(chan error, 1)
+	go func() {
+		_, err := client.fetchFeatures(ctx, "", RefreshDefault)
+		errc <- err
+	}()
+	// The first attempt got its 429; the fetch now waits out an hour of backoff.
+	<-transport.answered
+	cancel()
+
+	err = <-errc
+	require.ErrorIs(t, err, context.Canceled)
+	var apiErr *FeatureApiError
+	require.ErrorAs(t, err, &apiErr, "the request that needed the retry is still reported")
+	require.Equal(t, http.StatusTooManyRequests, apiErr.StatusCode)
+	require.Len(t, transport.answered, 0, "no second attempt")
+}

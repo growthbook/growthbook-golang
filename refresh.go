@@ -107,7 +107,8 @@ func (client *Client) fetchFeatures(ctx context.Context, etag string, mode Refre
 }
 
 // fetchFeaturesWith calls the features API under policy. A cancelled ctx stops
-// the retries and returns its error.
+// the retries and returns its error, joined with the failed request's error
+// when there was one, so a caller can still inspect why it was retrying.
 func (client *Client) fetchFeaturesWith(ctx context.Context, etag string, mode RefreshMode, policy RetryPolicy) (*FeatureApiResponse, error) {
 	for attempt := 1; ; attempt++ {
 		resp, err := client.callFeatureApi(ctx, etag, mode)
@@ -122,8 +123,8 @@ func (client *Client) fetchFeaturesWith(ctx context.Context, etag string, mode R
 		delay := policy.delayBeforeAttempt(attempt + 1)
 		client.logger.WarnContext(ctx, "Feature fetch failed, retrying",
 			"error", err, "attempt", attempt+1, "maxAttempts", policy.MaxAttempts, "delay", delay)
-		if err := sleepCtx(ctx, delay); err != nil {
-			return resp, err
+		if waitErr := sleepCtx(ctx, delay); waitErr != nil {
+			return resp, errors.Join(waitErr, err)
 		}
 	}
 }
