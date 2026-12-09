@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	defaultIngestorHost = "https://us1.gb-ingest.com"
+	defaultIngestorHost = "https://us-east-1.gb-ingest.com"
 	defaultBatchSize    = 100
 	defaultBatchTimeout = 10 * time.Second
 	// defaultDedupeCacheSize matches the JS tracking plugin's dedupeCacheSize.
@@ -65,7 +65,7 @@ func sdkVersion() string {
 // TrackingPluginConfig configures the GrowthBookTrackingPlugin.
 type TrackingPluginConfig struct {
 	// IngestorHost is the GrowthBook event ingestor endpoint.
-	// Defaults to "https://us1.gb-ingest.com".
+	// Defaults to "https://us-east-1.gb-ingest.com".
 	IngestorHost string
 
 	// BatchSize is the maximum number of events to accumulate before
@@ -95,6 +95,15 @@ type TrackingPluginConfig struct {
 	// bucketing unit) and "Feature Evaluated" events by all of the
 	// evaluating client's attributes (one evaluation per user).
 	DedupeKeyAttributes []string
+
+	// DisableFeatureUsageEvents drops the built-in [EventFeatureEvaluated]
+	// events, which are by far the noisiest stream. Experiment views and
+	// custom events are unaffected. It is the Go equivalent of the JS
+	// plugin's enableFeatureUsageEvents: false, inverted so the zero value
+	// keeps the default (enabled). Like the JS plugin, it matches on the
+	// event name, so a custom event logged via [Client.LogEvent] under the
+	// name [EventFeatureEvaluated] is dropped as well.
+	DisableFeatureUsageEvents bool
 }
 
 // trackingEvent is the JSON payload for a single tracking event, in the
@@ -188,9 +197,13 @@ func (p *GrowthBookTrackingPlugin) OnFeatureEvaluated(ctx context.Context, featu
 // logged via [Client.LogEvent]. The payload mirrors the EventPayload shape
 // used by the JS and Python tracking plugins (sdk-js
 // plugins/growthbook-tracking.ts getEventPayload).
-// No-op if the plugin was not successfully initialized.
+// No-op if the plugin was not successfully initialized, and skips feature
+// usage events when [TrackingPluginConfig.DisableFeatureUsageEvents] is set.
 func (p *GrowthBookTrackingPlugin) OnEvent(ctx context.Context, eventName string, properties EventProperties, userCtx *EventUserContext) {
 	if !p.initialized {
+		return
+	}
+	if p.config.DisableFeatureUsageEvents && eventName == EventFeatureEvaluated {
 		return
 	}
 	if properties == nil {
