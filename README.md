@@ -259,6 +259,7 @@ The plugin batches events and sends them in the background. Configuration option
 | `HTTPClient` | Client's HTTP client | Custom HTTP client for sending events |
 | `Logger` | Client's logger | Custom logger for error reporting |
 | `DisableFeatureUsageEvents` | `false` | Drop `Feature Evaluated` events; exposures and custom events still sent |
+| `EventFilter` | `nil` (send all) | `func(TrackingEventData) bool`; return `false` to drop an event |
 
 Events tracked automatically (standard GrowthBook event names, shared with
 the JS SDK):
@@ -271,6 +272,21 @@ and custom events. The option only gates what this plugin sends: a
 `FeatureUsageCallback` or event logger you registered yourself still fires.
 As in the JS SDK, events are matched by name, so a custom event logged as
 `Feature Evaluated` is dropped too.
+
+`EventFilter` receives each event's name, properties, attributes and URL
+before it is queued, like the JS SDK's `eventFilter`:
+
+```go
+growthbook.WithGrowthBookTracking(growthbook.TrackingPluginConfig{
+    EventFilter: func(e growthbook.TrackingEventData) bool {
+        return e.EventName != "debug_event"
+    },
+})
+```
+
+It runs on the evaluating goroutine, so keep it fast, safe for concurrent use,
+and don't modify the maps it receives. A panic in the filter is logged and
+the event is dropped; evaluation is never affected.
 
 Events are sent in the ingestor's standard `EventPayload` shape (`POST
 {IngestorHost}/track?client_key=...` with a JSON array), carrying the
