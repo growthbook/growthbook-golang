@@ -230,7 +230,7 @@ func (client *Client) applyApiResponse(resp *FeatureApiResponse) (bool, time.Tim
 	// (section-presence semantics), so it is not an error, but it must not be
 	// reported as an update: a malformed SSE event that omits "features" would
 	// otherwise look like a successful refresh to the refresh handler.
-	applied := update.featuresPresent || update.savedGroupsPresent || update.banditsPresent
+	applied := update.featuresPresent || update.savedGroupsPresent || update.banditsPresent || update.interleavingsPresent
 	if !applied {
 		client.logger.Warn("Api response contains nothing to apply, keeping current data",
 			"dateUpdated", resp.DateUpdated)
@@ -278,6 +278,13 @@ type payloadUpdate struct {
 	savedGroupsPresent bool
 	bandits            ContextualBanditDefinitions
 	banditsPresent     bool
+	interleavings      InterleavingDefinitions
+	// The server leaves the interleavings section out when no experiment is
+	// running, so a payload that carries features but no interleavings clears
+	// them, as the JS SDK does on every payload. Without features, an absent
+	// section keeps the previous definitions.
+	interleavingsPresent bool
+	interleavingsCleared bool
 	// payloadJSON is nil for a response built from Go values
 	payloadJSON map[string]any
 	dateUpdated time.Time
@@ -295,6 +302,8 @@ func (client *Client) decodePayloadUpdate(resp *FeatureApiResponse) (*payloadUpd
 	// A JSON null section decodes to a nil map and counts as absent
 	u.savedGroupsPresent = u.savedGroups != nil
 	u.bandits, u.banditsPresent = client.decodeBanditsSection(resp)
+	u.interleavings, u.interleavingsPresent = client.decodeInterleavingsSection(resp)
+	u.interleavingsCleared = u.featuresPresent && !u.interleavingsPresent
 	if u.payloadJSON, err = client.reducibleUpdateJSON(resp, &u); err != nil {
 		return nil, err
 	}
@@ -350,6 +359,22 @@ func (client *Client) decodeBanditsSection(resp *FeatureApiResponse) (Contextual
 	return bandits, true
 }
 
+// decodeInterleavingsSection prefers the encrypted section. One that fails to
+// decrypt is ignored like an absent one.
+func (client *Client) decodeInterleavingsSection(resp *FeatureApiResponse) (InterleavingDefinitions, bool) {
+	interleavings := resp.Interleavings
+	present := interleavings != nil
+	if resp.EncryptedInterleavings == "" {
+		return interleavings, present
+	}
+	decrypted, err := client.decryptInterleavings(resp.EncryptedInterleavings)
+	if err != nil {
+		client.logger.Warn("Ignoring undecodable encrypted interleavings; a payload with features drops the previous definitions", "error", err)
+		return interleavings, present
+	}
+	return decrypted, true
+}
+
 // reducibleUpdateJSON returns the response's JSON with each section matching
 // the decoded update, so ReducePayload never keeps data evaluation dropped,
 // or drops data it uses.
@@ -375,12 +400,20 @@ func (client *Client) reducibleUpdateJSON(resp *FeatureApiResponse, u *payloadUp
 		// An explicit null, or junk the decoder reads as none, clears them
 		payloadJSON["contextualBandits"] = map[string]any{}
 	}
+	if !u.interleavingsPresent {
+		delete(payloadJSON, "interleavings")
+	} else if _, ok := payloadJSON["interleavings"].(map[string]any); !ok {
+		payloadJSON["interleavings"] = map[string]any{}
+	}
 	return payloadJSON, nil
 }
 
 func (u *payloadUpdate) apply(d *data) {
 	if u.payloadJSON != nil {
 		d.payloadJSON = mergePayloadJSON(d.payloadJSON, u.payloadJSON)
+		if u.interleavingsCleared {
+			delete(d.payloadJSON, "interleavings")
+		}
 	} else {
 		d.payloadJSON = nil
 	}
@@ -394,6 +427,11 @@ func (u *payloadUpdate) apply(d *data) {
 	if u.banditsPresent {
 		d.contextualBandits = u.bandits
 		d.banditsFromCode = false
+	}
+	if u.interleavingsPresent {
+		d.interleavings = u.interleavings
+	} else if u.interleavingsCleared {
+		d.interleavings = nil
 	}
 	d.dateUpdated = u.dateUpdated
 }
@@ -413,6 +451,7 @@ func (client *Client) decryptedPayloadJSON(resp *FeatureApiResponse) map[string]
 		"features":          "encryptedFeatures",
 		"savedGroups":       "encryptedSavedGroups",
 		"contextualBandits": "encryptedContextualBandits",
+		"interleavings":     "encryptedInterleavings",
 		"experiments":       "encryptedExperiments",
 	} {
 		encrypted, _ := payload[encryptedKey].(string)
@@ -442,7 +481,7 @@ func mergePayloadJSON(prev, update map[string]any) map[string]any {
 	for k, v := range update {
 		merged[k] = v
 	}
-	for _, section := range []string{"features", "savedGroups", "contextualBandits", "experiments"} {
+	for _, section := range []string{"features", "savedGroups", "contextualBandits", "interleavings", "experiments"} {
 		v, ok := merged[section]
 		if (!ok || (section == "experiments" && v == nil)) && prev[section] != nil {
 			merged[section] = prev[section]

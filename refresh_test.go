@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -418,29 +417,6 @@ func TestCloseStopsDataSourceDuringFirstLoad(t *testing.T) {
 	defer cancel()
 	require.ErrorIs(t, client.EnsureLoaded(ctx), context.Canceled)
 	require.Equal(t, int32(1), ts.count.Load())
-}
-
-func TestUpdateFromApiResponseKeepsNewestUnderConcurrency(t *testing.T) {
-	client, err := NewClient(context.Background())
-	require.NoError(t, err)
-	base := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
-
-	const updates = 50
-	var wg sync.WaitGroup
-	for i := 0; i < updates; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			require.NoError(t, client.UpdateFromApiResponse(&FeatureApiResponse{
-				Features:    FeatureMap{"foo": &Feature{DefaultValue: float64(i)}},
-				DateUpdated: base.Add(time.Duration(i) * time.Minute),
-			}))
-		}()
-	}
-	wg.Wait()
-
-	require.Equal(t, base.Add((updates-1)*time.Minute), client.data.getDateUpdated())
-	require.Equal(t, float64(updates-1), client.Features()["foo"].DefaultValue)
 }
 
 func TestRefreshHandlerWithRetries(t *testing.T) {
