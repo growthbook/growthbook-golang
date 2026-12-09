@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/growthbook/growthbook-golang/internal/condition"
 	"github.com/growthbook/growthbook-golang/internal/value"
 )
 
@@ -140,15 +141,19 @@ func isGrowthBookCloudHost(apiHost string) bool {
 // remote-eval endpoint: the attributes, forced variations and URL. Keying on all
 // of them ensures a change to any (not just attributes) triggers a fresh
 // evaluation instead of reusing a result computed for different inputs. When
-// cacheKeyAttributes is set, only those attributes contribute to the key.
+// cacheKeyAttributes is set, only those attributes contribute to the key, plus
+// the remote group ids, which the SDK manages (JS SDK parity).
 func (client *Client) remoteEvalCacheKey() (string, error) {
-	attrs := client.attributes
+	attrs := client.remoteEvalAttributes()
 	if len(client.cacheKeyAttributes) > 0 {
 		selected := value.ObjValue{}
 		for _, k := range client.cacheKeyAttributes {
 			if v, ok := attrs[k]; ok {
 				selected[k] = v
 			}
+		}
+		if v, ok := attrs[condition.RemoteGroupIDsAttribute]; ok {
+			selected[condition.RemoteGroupIDsAttribute] = v
 		}
 		attrs = selected
 	}
@@ -330,6 +335,15 @@ func (client *Client) remoteEvalCached(key string) FeatureMap {
 	return entry.features
 }
 
+// remoteEvalAttributes are the attributes sent to the remote-eval endpoint: the
+// client's, with its remote group ids as __gb_remoteGroupIds so the server
+// evaluates rules on remote saved groups (JS SDK parity). The ids are the ones
+// set with WithRemoteGroupIds: a remote-eval client has no payload to look
+// remote groups up from.
+func (client *Client) remoteEvalAttributes() value.ObjValue {
+	return client.conditionAttributes(client.remoteGroupIDs)
+}
+
 type remoteEvalPayload struct {
 	Attributes       json.RawMessage     `json:"attributes"`
 	ForcedVariations ForcedVariationsMap `json:"forcedVariations"`
@@ -342,7 +356,7 @@ type remoteEvalPayload struct {
 func (client *Client) callEvalApi(ctx context.Context) (*FeatureApiResponse, error) {
 	// Encode plain values, not the internal value types: value.NullValue has no
 	// JSON form of its own and would be sent as {} instead of null.
-	attrs, err := json.Marshal(attributesFromValue(client.attributes))
+	attrs, err := json.Marshal(attributesFromValue(client.remoteEvalAttributes()))
 	if err != nil {
 		return nil, err
 	}

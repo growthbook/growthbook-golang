@@ -958,3 +958,38 @@ func TestRemoteEvalInlineExperimentLoadsFeaturesOnlyForPrerequisites(t *testing.
 		require.Len(t, sent(), 1)
 	})
 }
+
+// Remote group ids set with WithRemoteGroupIds reach the server as
+// __gb_remoteGroupIds and key the cache, even with WithCacheKeyAttributes.
+func TestRemoteEvalSendsRemoteGroupIds(t *testing.T) {
+	ctx := context.Background()
+	var mu sync.Mutex
+	var sent []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Attributes map[string]any `json:"attributes"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		mu.Lock()
+		sent = append(sent, payload.Attributes)
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"features":{}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	client := newRemoteEvalClient(t, &testServer{http: srv},
+		WithAttributes(Attributes{"id": "u1"}),
+		WithCacheKeyAttributes([]string{"id"}))
+	inGroup, err := client.WithRemoteGroupIds([]string{"grp_a"})
+	require.NoError(t, err)
+
+	require.NoError(t, client.EnsureLoaded(ctx))
+	require.NoError(t, inGroup.EnsureLoaded(ctx))
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, sent, 2, "the ids must be part of the cache key")
+	require.NotContains(t, sent[0], "__gb_remoteGroupIds")
+	require.Equal(t, []any{"grp_a"}, sent[1]["__gb_remoteGroupIds"])
+	require.Equal(t, "u1", sent[1]["id"])
+}
