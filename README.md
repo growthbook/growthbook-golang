@@ -185,6 +185,30 @@ client changes an attribute they use (`WithAttributes`,
 
 ---
 
+### Forced Feature Values
+
+`WithForcedFeatures` forces specific features to evaluate to a given value,
+bypassing rules and experiments. The result reports the `override` source and
+is excluded from feature-usage reporting. Useful for QA and testing.
+
+```go
+client, _ := gb.NewClient(ctx,
+    gb.WithForcedFeatures(gb.ForcedFeaturesMap{"my-feature": true}),
+)
+```
+
+On a child client the forced features are **merged** over the parent's, with the
+child's keys taking precedence:
+
+```go
+child, _ := client.WithForcedFeatures(gb.ForcedFeaturesMap{"other-feature": 42})
+```
+
+A supplied `ForcedFeaturesMap` must not be mutated concurrently while the client
+is in use.
+
+---
+
 ### Feature Refresh Handler
 
 To observe the feature refresh lifecycle, set a handler with `WithFeaturesRefreshHandler`. It is invoked after every refresh attempt — from the polling and SSE datasources, from a manual `RefreshFeatures` call, and on the initial load. This is useful for emitting metrics on failures, tracking data freshness, or invalidating derived state when features change.
