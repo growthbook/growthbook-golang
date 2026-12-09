@@ -98,9 +98,8 @@ public methods. Never write to stdout or `log` from library code.
 ### Language version
 
 `go.mod` declares `go 1.22` and pins `toolchain go1.22.7`, so 1.22 is the
-floor. Be aware that CI's version matrix does not enforce it: because of the
-toolchain directive, the job labelled "Go 1.21" downloads go1.22.7 and builds
-with that, so nothing in CI actually compiles against 1.21.
+floor. CI enforces it: the version matrix builds and tests with 1.22, and with
+the two releases the Go team currently supports (`oldstable` and `stable`).
 
 pkg.go.dev shows the version each symbol was added in. Raising the minimum is a
 decision for an issue, not a PR side effect.

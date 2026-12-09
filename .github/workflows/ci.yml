@@ -12,7 +12,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v4
         with:
-          go-version: '1.23'
+          go-version: stable
 
       - name: Install golangci-lint
         uses: golangci/golangci-lint-action@v3
@@ -25,7 +25,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        go-version: [ '1.21', '1.22', '1.23' ]
+        # The go.mod minimum, then the two releases the Go team supports
+        go-version: [ '1.22', oldstable, stable ]
         # arm64 is where the compiler fuses multiply-adds; the bucket range
         # rounding tests only catch a regression there.
         os: [ ubuntu-latest, ubuntu-24.04-arm ]
@@ -57,7 +58,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v4
         with:
-          go-version: '1.23'
+          go-version: stable
 
       - name: Run Go security audit
         run: |
@@ -70,7 +71,7 @@ jobs:
     strategy:
       matrix:
         os: [ ubuntu-latest, macos-latest, windows-latest ]
-        go-version: [ '1.21', '1.23' ]
+        go-version: [ '1.22', stable ]
     
     steps:
       - uses: actions/checkout@v4
