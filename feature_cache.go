@@ -205,6 +205,21 @@ func mergeCacheSnapshot(snapshot, fields map[string]json.RawMessage, applied app
 	return snapshot
 }
 
+// setSnapshotDateUpdated sets snapshot's dateUpdated to date, or removes it
+// when date is zero (unknown), as the client holds no date then either.
+func setSnapshotDateUpdated(snapshot map[string]json.RawMessage, date time.Time) error {
+	if date.IsZero() {
+		delete(snapshot, "dateUpdated")
+		return nil
+	}
+	v, err := json.Marshal(date)
+	if err != nil {
+		return err
+	}
+	snapshot["dateUpdated"] = v
+	return nil
+}
+
 // snapshotHasFeatures reports whether snapshot holds a features section. A
 // snapshot without one is not written: a client seeded from it would start
 // with no features at all.

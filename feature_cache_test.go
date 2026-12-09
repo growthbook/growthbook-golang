@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/growthbook/growthbook-golang/internal/condition"
 	"github.com/stretchr/testify/require"
 )
 
@@ -767,4 +768,44 @@ func TestSharedCacheKeepsNewestAcrossClients(t *testing.T) {
 	require.Equal(t, "older", a.EvalFeature(ctx, "feat").Value)
 
 	require.Equal(t, "newer", newClient().EvalFeature(ctx, "feat").Value)
+}
+
+// An update without raw JSON still moves the cached payload's dateUpdated, so
+// a client seeded from the cache rejects the same older responses as the live
+// client, and the payload agrees with the entry's DateUpdated.
+func TestCacheDateFollowsUpdatesWithoutRawJSON(t *testing.T) {
+	cache := NewInMemoryFeatureCache()
+	opts := []ClientOption{
+		withSilentTestLogger(),
+		WithApiHost("https://example.com"),
+		WithClientKey("k"),
+		WithFeatureCache(cache),
+	}
+	client, err := NewClient(ctx, opts...)
+	require.NoError(t, err)
+	require.NoError(t, client.UpdateFromApiResponseJSON(
+		`{"features":{"feat":{"defaultValue":"day1"}},"dateUpdated":"2030-01-01T00:00:00Z"}`))
+	day3 := time.Date(2030, 1, 3, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, client.UpdateFromApiResponse(&FeatureApiResponse{
+		SavedGroups: condition.SavedGroups{"g": []any{"a"}},
+		DateUpdated: day3,
+	}))
+
+	entry, ok, err := cache.Get(ctx, "https://example.com::k")
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.True(t, day3.Equal(entry.DateUpdated))
+	var payload struct {
+		DateUpdated time.Time `json:"dateUpdated"`
+	}
+	require.NoError(t, json.Unmarshal(entry.Payload, &payload))
+	require.True(t, day3.Equal(payload.DateUpdated), "payload dateUpdated %v", payload.DateUpdated)
+
+	day2 := `{"features":{"feat":{"defaultValue":"day2"}},"dateUpdated":"2030-01-02T00:00:00Z"}`
+	seeded, err := NewClient(ctx, opts...)
+	require.NoError(t, err)
+	require.NoError(t, client.UpdateFromApiResponseJSON(day2))
+	require.NoError(t, seeded.UpdateFromApiResponseJSON(day2))
+	require.Equal(t, "day1", client.EvalFeature(ctx, "feat").Value)
+	require.Equal(t, client.EvalFeature(ctx, "feat").Value, seeded.EvalFeature(ctx, "feat").Value)
 }

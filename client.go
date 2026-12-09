@@ -173,6 +173,15 @@ func (client *Client) writeCache(ctx context.Context, resp *FeatureApiResponse, 
 		d.cacheEtag = resp.Etag
 	}
 	d.cacheSnapshot = mergeCacheSnapshot(d.cacheSnapshot, client.rawSections(ctx, resp.raw), applied)
+	// The snapshot carries the dateUpdated this update just applied, even when
+	// the update had no raw JSON (UpdateFromApiResponse): a client seeded from
+	// it then rejects the same older responses as this one, and the payload
+	// agrees with the entry's DateUpdated.
+	dateUpdated := d.getDateUpdated()
+	if err := setSnapshotDateUpdated(d.cacheSnapshot, dateUpdated); err != nil {
+		client.logger.WarnContext(ctx, "Failed to encode dateUpdated for cache", "error", err)
+		return
+	}
 	if !snapshotHasFeatures(d.cacheSnapshot) {
 		return
 	}
@@ -181,12 +190,10 @@ func (client *Client) writeCache(ctx context.Context, resp *FeatureApiResponse, 
 		client.logger.WarnContext(ctx, "Failed to encode features for cache", "error", err)
 		return
 	}
-	// The client's dateUpdated is the one this update just applied, which is
-	// also the dateUpdated the snapshot carries (or zero when it has none).
 	entry := &FeatureCacheEntry{
 		Payload:     payload,
 		Etag:        d.cacheEtag,
-		DateUpdated: d.getDateUpdated(),
+		DateUpdated: dateUpdated,
 		UpdatedAt:   time.Now().UTC(),
 	}
 	if err := cache.Set(ctx, client.data.cacheKey(), entry); err != nil {
