@@ -37,7 +37,7 @@ func WithClientKey(clientKey string) ClientOption {
 }
 
 // WithDecryptionKey sets the key used to decrypt encrypted payload sections,
-// including features, saved groups, and contextual bandits.
+// including features, saved groups, contextual bandits, and interleavings.
 //
 // Encrypted features given by an earlier option and still waiting for a key are decrypted with this
 // one.
