@@ -672,7 +672,8 @@ func fetchRankerLists[T, C any](
 		returned := false
 		defer func() {
 			if r := recover(); r != nil {
-				treatmentErr = fmt.Errorf("growthbook: interleave GetList panicked: %v", r)
+				// The stack is the only pointer to the code that panicked
+				treatmentErr = fmt.Errorf("growthbook: interleave GetList panicked: %v\n%s", r, debug.Stack())
 			} else if !returned {
 				// runtime.Goexit, e.g. from a failed assertion in a test
 				treatmentErr = errors.New("growthbook: interleave GetList exited without returning")

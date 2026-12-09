@@ -991,11 +991,16 @@ func TestInterleaveGetListFailures(t *testing.T) {
 			}
 			return testInterleaveLists[config.List], nil
 		}
+		var logs bytes.Buffer
+		client := testInterleaveClient(t, testInterleavePayload, WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
 		res, err := Interleave(ctx, client, opts)
 		require.NoError(t, err)
 		require.False(t, res.InExperiment)
 		require.Equal(t, "popular", res.Variation)
 		require.Equal(t, testInterleaveLists["popular"], res.Result)
+		// The log carries the stack, which is what locates the panic
+		require.Contains(t, logs.String(), "GetList panicked: boom")
+		require.Contains(t, logs.String(), "interleave_test.go:")
 	})
 
 	t.Run("the first ranker's error cancels the second and waits for it", func(t *testing.T) {

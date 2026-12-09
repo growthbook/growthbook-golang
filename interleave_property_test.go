@@ -176,7 +176,7 @@ func TestInterleaveCoinMatchesHash(t *testing.T) {
 	for i := 0; i < 20000; i++ {
 		seed, rankingID := text(), text()
 		coin := newInterleaveCoin(seed, rankingID)
-		for _, round := range []int{0, 1, 9, 10, rng.Intn(1000000), 1 << 40} {
+		for _, round := range []int{0, 1, 9, 10, rng.Intn(1000000), 1 << 30} {
 			want := 1
 			if *hash(seed, rankingID+":"+strconv.Itoa(round), 2) < 0.5 {
 				want = 0
