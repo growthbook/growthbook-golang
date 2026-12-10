@@ -184,6 +184,15 @@ func WithEventLogger(cb EventLogger) ClientOption {
 	}
 }
 
+// WithInterleaveExposureCallback sets a callback invoked by [Interleave] for
+// every interleaved impression.
+func WithInterleaveExposureCallback(cb InterleaveExposureCallback) ClientOption {
+	return func(c *Client) error {
+		c.interleaveExposureCallback = cb
+		return nil
+	}
+}
+
 // StickyBucketAttributes is a map of attribute names to attribute values
 type StickyBucketAttributes map[string]string
 
@@ -319,6 +328,11 @@ func (c *Client) WithFeatureUsageCallback(cb FeatureUsageCallback) (*Client, err
 // WithEventLogger creates child client with updated event logger function.
 func (c *Client) WithEventLogger(cb EventLogger) (*Client, error) {
 	return c.cloneWith(WithEventLogger(cb))
+}
+
+// WithInterleaveExposureCallback creates child client with updated interleave exposure callback function.
+func (c *Client) WithInterleaveExposureCallback(cb InterleaveExposureCallback) (*Client, error) {
+	return c.cloneWith(WithInterleaveExposureCallback(cb))
 }
 
 // WithTrackingBuffer creates a child client that collects exposures into the
