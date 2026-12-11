@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.0](https://github.com/growthbook/growthbook-golang/compare/v0.8.0...v0.9.0) (2026-12-11)
+
+### Features
+
+* add Interleave for team-draft interleaving experiments ([#124](https://github.com/growthbook/growthbook-golang/issues/124)) ([4701fc5](https://github.com/growthbook/growthbook-golang/commit/4701fc531a0621435cf20308ce5ae5718bb2df32))
+* add InterleaveRankers accessors for pre-computing rankings ([#118](https://github.com/growthbook/growthbook-golang/issues/118)) ([46467c0](https://github.com/growthbook/growthbook-golang/commit/46467c04c7f895d22bd33598d0051b4b3dda853c))
+* add WithRequestTimeout to bound features API requests ([#120](https://github.com/growthbook/growthbook-golang/issues/120)) ([71453bc](https://github.com/growthbook/growthbook-golang/commit/71453bce27eb3fa9f5be5500bc6ae3b7b2f2b61c))
+* **tracking:** add `DisableFeatureUsageEvents` to stop sending Feature Evaluated events ([#115](https://github.com/growthbook/growthbook-golang/issues/115)) ([c419c21](https://github.com/growthbook/growthbook-golang/commit/c419c21e218900bfb3b315d41abe0a235837db40))
+* add `WithRequestTimeout` to bound features API requests ([#120](https://github.com/growthbook/growthbook-golang/issues/120))
+
+### ⚠ Behavior changes
+
+* Features API requests now time out after 10 seconds; they were unbounded. On timeout the client keeps the features it already has. Change it with `WithRequestTimeout(d)`, or pass `0` for the old behavior ([#120](https://github.com/growthbook/growthbook-golang/issues/120))
+
+### Bug Fixes
+
+* `json.Number` attributes are now evaluated as numbers in targeting conditions. Integers too large for a `float64` stay strings, so they hash and export unrounded ([#122](https://github.com/growthbook/growthbook-golang/issues/122)) ([c73051a](https://github.com/growthbook/growthbook-golang/commit/c73051a4a21789dfafe32707a1366ffd8efc59cf))
+* A payload older than the one the client holds is no longer applied when two updates race ([#119](https://github.com/growthbook/growthbook-golang/issues/119)) ([11b821f](https://github.com/growthbook/growthbook-golang/commit/11b821f69bfe8863e8b246c0ce5478b46b1e7b78))
+* **tracking:** default ingestor host to `us-east-1.gb-ingest.com` ([#117](https://github.com/growthbook/growthbook-golang/issues/117)) ([839f484](https://github.com/growthbook/growthbook-golang/commit/839f484b3d568315d34708f789cdcabbd3fe809c))
+
 ## [0.8.0](https://github.com/growthbook/growthbook-golang/compare/v0.7.0...v0.8.0) (2026-11-20)
 
 
