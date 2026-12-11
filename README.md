@@ -13,7 +13,7 @@ GrowthBook is a modular feature flagging and experimentation platform. You can u
 
 ## Requirements
 
-- Go version 1.21 or higher (tested with 1.21, 1.22, and 1.23)
+- Go version 1.22 or higher (tested with 1.22 and the two Go releases currently supported)
 
 ---
 

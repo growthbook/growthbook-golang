@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
-          go-version: '1.23'
+          go-version: stable
       # Go modules become downloadable as soon as the tag exists.
       - name: Test before creating a release
         run: go test -race -timeout=15m ./...

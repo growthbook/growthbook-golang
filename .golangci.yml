@@ -1,24 +1,22 @@
+version: "2"
+
 linters:
   disable:
     # Disable errcheck - too strict for this codebase
     # Pre-existing error handling patterns are intentional
     - errcheck
-
-linters-settings:
-  staticcheck:
-    checks:
-      - all
-  unused:
-    check-exported: false
-
-issues:
-  exclude-rules:
-    # Allow unused functions in test utilities
-    - path: test_utils\.go
-      linters:
-        - unused
-
-output:
-  sort-results: true
-  formats:
-    - format: colored-line-number
+  settings:
+    staticcheck:
+      # golangci-lint v2 folded stylecheck (ST) and the quickfix hints (QF)
+      # into staticcheck. v1 ran neither here, and the ST naming rules would
+      # rename exported API such as FeatureApiResponse, so they stay off.
+      checks:
+        - all
+        - -ST*
+        - -QF*
+  exclusions:
+    rules:
+      # Allow unused functions in test utilities
+      - path: test_utils\.go
+        linters:
+          - unused
