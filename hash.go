@@ -22,11 +22,17 @@ func hash(seed string, hashValue string, version int) *float64 {
 // hashFnv32a is 32-bit FNV-1a over the string's UTF-16 code units, matching
 // the JS SDK, which XORs each charCodeAt value into the hash.
 func hashFnv32a(s string) uint32 {
-	const (
-		offsetBasis uint32 = 0x811c9dc5
-		prime       uint32 = 0x01000193
-	)
-	h := offsetBasis
+	return fnv32aAdd(fnv32aOffsetBasis, s)
+}
+
+const (
+	fnv32aOffsetBasis uint32 = 0x811c9dc5
+	fnv32aPrime       uint32 = 0x01000193
+)
+
+// fnv32aAdd continues the hash h with s.
+func fnv32aAdd(h uint32, s string) uint32 {
+	const prime = fnv32aPrime
 	// Astral characters are two code units (a surrogate pair) in UTF-16.
 	for _, r := range s {
 		if r < 0x10000 {
