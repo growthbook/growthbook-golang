@@ -24,6 +24,7 @@ type data struct {
 	clientKey      string
 	decryptionKey  string
 	httpClient     *http.Client
+	requestTimeout time.Duration
 	dataSource     DataSource
 	dsStarted      bool
 	dsStartWait    chan struct{}
@@ -68,9 +69,10 @@ func (d *data) getRemoteGroups() ([]condition.RemoteGroup, uint64) {
 
 func newData() *data {
 	return &data{
-		dsStartWait: make(chan struct{}),
-		apiHost:     defaultApiHost,
-		httpClient:  http.DefaultClient,
+		dsStartWait:    make(chan struct{}),
+		apiHost:        defaultApiHost,
+		httpClient:     http.DefaultClient,
+		requestTimeout: defaultRequestTimeout,
 	}
 }
 
