@@ -13,10 +13,9 @@ evaluating feature flags and running experiments in Go applications.
 - **Python 3** — only if you touch the conformance corpus (`cases.json`).
 - **golangci-lint** — optional locally, but CI runs it:
   ```sh
-  go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+  go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
   ```
-  This resolves to v1.x, matching CI. Don't use v2 (what Homebrew ships) —
-  it can't read this repo's v1-format `.golangci.yml`.
+  CI pins v2.16. `.golangci.yml` is in the v2 format, which v1 can't read.
 
 Optionally, `flake.nix` provides the whole toolchain via `nix develop`, or
 automatically on `cd` if you use [direnv](https://direnv.net/) (`direnv

@@ -14,10 +14,12 @@ jobs:
         with:
           go-version: stable
 
-      - name: Install golangci-lint
-        uses: golangci/golangci-lint-action@v3
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v9
         with:
-          version: latest
+          # Pinned so a new release can't fail unrelated PRs; it has to be
+          # built with a Go at least as new as the one set up above.
+          version: v2.16
           args: --timeout=5m
 
   test:
