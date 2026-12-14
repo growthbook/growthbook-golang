@@ -44,6 +44,10 @@ func (r *FeatureApiResponse) UnmarshalJSON(data []byte) error {
 
 const userAgent = "Growhthbook Go SDK client"
 
+// defaultRequestTimeout bounds a features API request when WithRequestTimeout
+// isn't set.
+const defaultRequestTimeout = 10 * time.Second
+
 // maxDrainedErrorBody bounds how much of an error response is read so its connection can be pooled.
 const maxDrainedErrorBody = 64 << 10
 
@@ -77,6 +81,11 @@ func (e *FeatureApiError) Retryable() bool {
 func (c *Client) CallFeatureApi(ctx context.Context, etag string) (*FeatureApiResponse, error) {
 	apiResp := FeatureApiResponse{}
 
+	if timeout := c.data.requestTimeout; timeout > 0 {
+		var cancelTimeout context.CancelFunc
+		ctx, cancelTimeout = context.WithTimeout(ctx, timeout)
+		defer cancelTimeout()
+	}
 	// Its own cancel, so draining an error body below can be cut short without touching ctx.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
