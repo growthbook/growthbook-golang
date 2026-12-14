@@ -43,6 +43,10 @@ type FeatureCacheEntry struct {
 // backend's responsibility; the SDK's data source already governs how often
 // features are refreshed from the API.
 //
+// Each call gets a context bounded by featureCacheTimeout, so a backend that
+// hangs (during an outage, say) cannot block startup or later updates;
+// implementations should honour ctx.
+//
 // Both methods return a backend error so failures (e.g. a Redis outage) are
 // distinct from a cache miss. The SDK never fails evaluation on a cache error:
 // a failed Get on startup is logged and the client continues without a seed,
@@ -64,6 +68,12 @@ type FeatureCache interface {
 	// Set stores entry under key, returning any backend error.
 	Set(ctx context.Context, key string, entry *FeatureCacheEntry) error
 }
+
+// featureCacheTimeout bounds each FeatureCache call. Cache writes run while
+// updates are serialized, so a backend that never returns would otherwise hold
+// up every later update, and the first one would keep the data source from
+// starting. A variable so tests can shorten it.
+var featureCacheTimeout = 5 * time.Second
 
 // InMemoryFeatureCache is a thread-safe, process-local FeatureCache. It is the
 // default reference implementation; for sharing state across instances supply

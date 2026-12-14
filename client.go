@@ -105,7 +105,11 @@ func NewClient(ctx context.Context, opts ...ClientOption) (*Client, error) {
 	client.seedFromCache(ctx)
 
 	if client.data.dataSource != nil {
-		go client.startDataSource(ctx)
+		// Close cancels this context, so it can stop a data source that is still
+		// starting: its Close only works once Start has returned.
+		dsCtx, cancel := context.WithCancel(ctx)
+		client.data.dsCancel = cancel
+		go client.startDataSource(dsCtx)
 	}
 
 	return client, nil
@@ -120,7 +124,9 @@ func (client *Client) seedFromCache(ctx context.Context) {
 	if cache == nil || client.data.getFeatures() != nil {
 		return
 	}
-	entry, found, err := cache.Get(ctx, client.data.cacheKey())
+	getCtx, cancel := context.WithTimeout(ctx, featureCacheTimeout)
+	entry, found, err := cache.Get(getCtx, client.data.cacheKey())
+	cancel()
 	if err != nil {
 		client.logger.WarnContext(ctx, "Feature cache read failed on startup, continuing without it", "error", err)
 		return
@@ -198,7 +204,9 @@ func (client *Client) writeCache(ctx context.Context, resp *FeatureApiResponse, 
 		DateUpdated: dateUpdated,
 		UpdatedAt:   time.Now().UTC(),
 	}
-	if err := cache.Set(ctx, client.data.cacheKey(), entry); err != nil {
+	setCtx, cancel := context.WithTimeout(ctx, featureCacheTimeout)
+	defer cancel()
+	if err := cache.Set(setCtx, client.data.cacheKey(), entry); err != nil {
 		client.logger.WarnContext(ctx, "Failed to write features to cache", "error", err)
 	}
 }
@@ -240,6 +248,9 @@ func (client *Client) Close() error {
 		}
 	}
 
+	if cancel := client.data.dsCancel; cancel != nil {
+		cancel()
+	}
 	ds := client.data.dataSource
 	if ds != nil && client.data.getDsStarted() {
 		if err := ds.Close(); err != nil {

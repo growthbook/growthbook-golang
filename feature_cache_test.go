@@ -813,3 +813,76 @@ func TestCacheDateFollowsUpdatesWithoutRawJSON(t *testing.T) {
 	require.Equal(t, "day1", client.EvalFeature(ctx, "feat").Value)
 	require.Equal(t, client.EvalFeature(ctx, "feat").Value, seeded.EvalFeature(ctx, "feat").Value)
 }
+
+// hangingFeatureCache never finishes a Set until its context ends, like a
+// backend that waits out an outage.
+type hangingFeatureCache struct {
+	*InMemoryFeatureCache
+	inSet chan struct{}
+	once  sync.Once
+}
+
+func (c *hangingFeatureCache) Set(ctx context.Context, _ string, _ *FeatureCacheEntry) error {
+	c.once.Do(func() { close(c.inSet) })
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func featuresServer(t *testing.T) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"features":{"feat":{"defaultValue":"fromApi"}},"dateUpdated":"2100-01-01T00:00:00Z"}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// Close must stop a data source whose first load is stuck in a cache write:
+// the data source's own Close only works once Start has returned.
+func TestCloseStopsStartupStuckInCacheWrite(t *testing.T) {
+	srv := featuresServer(t)
+	cache := &hangingFeatureCache{InMemoryFeatureCache: NewInMemoryFeatureCache(), inSet: make(chan struct{})}
+
+	client, err := NewClient(ctx,
+		withSilentTestLogger(),
+		WithHttpClient(srv.Client()), WithApiHost(srv.URL), WithClientKey("k"),
+		WithFeatureCache(cache),
+		WithPollDataSource(time.Hour))
+	require.NoError(t, err)
+
+	select {
+	case <-cache.inSet:
+	case <-time.After(time.Second):
+		t.Fatal("first load never reached the cache write")
+	}
+	require.NoError(t, client.Close())
+
+	// Well before featureCacheTimeout: Close itself unblocked the start.
+	loadCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	_ = client.EnsureLoaded(loadCtx)
+	require.NoError(t, loadCtx.Err(), "startup still stuck after Close")
+}
+
+// A cache write that never returns times out, so it cannot hold up the
+// updates queued behind it.
+func TestCacheWriteTimesOut(t *testing.T) {
+	prev := featureCacheTimeout
+	featureCacheTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { featureCacheTimeout = prev })
+
+	cache := &hangingFeatureCache{InMemoryFeatureCache: NewInMemoryFeatureCache(), inSet: make(chan struct{})}
+	client, err := NewClient(ctx, withSilentTestLogger(), WithFeatureCache(cache))
+	require.NoError(t, err)
+
+	done := make(chan error, 1)
+	go func() {
+		done <- client.UpdateFromApiResponseJSON(`{"features":{"feat":{"defaultValue":"v1"}},"dateUpdated":"2100-01-01T00:00:00Z"}`)
+	}()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("update stuck behind a hanging cache write")
+	}
+	require.Equal(t, "v1", client.EvalFeature(ctx, "feat").Value)
+}

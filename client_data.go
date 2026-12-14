@@ -1,6 +1,7 @@
 package growthbook
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"sync"
@@ -27,6 +28,9 @@ type data struct {
 	requestTimeout time.Duration
 	dataSource     DataSource
 	dsStarted      bool
+	// dsCancel cancels the context the data source was started with. Set
+	// once in NewClient, before the data source starts.
+	dsCancel       context.CancelFunc
 	dsStartWait    chan struct{}
 	dsStartErr     error
 	plugins        []Plugin
