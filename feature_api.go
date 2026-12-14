@@ -54,12 +54,23 @@ func (e *FeatureApiError) Error() string {
 
 const userAgent = "Growhthbook Go SDK client"
 
+// defaultRequestTimeout bounds a features API request when WithRequestTimeout
+// isn't set.
+const defaultRequestTimeout = 10 * time.Second
+
 func (c *Client) CallFeatureApi(ctx context.Context, etag string) (*FeatureApiResponse, error) {
 	return c.callFeatureApi(ctx, etag, RefreshDefault)
 }
 
-// callFeatureApi fetches the payload once.
+// callFeatureApi fetches the payload once. The request timeout applies to
+// this one attempt, so each retry gets its own.
 func (c *Client) callFeatureApi(ctx context.Context, etag string, mode RefreshMode) (*FeatureApiResponse, error) {
+	if timeout := c.data.requestTimeout; timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+
 	req, err := c.newFeatureApiRequest(ctx, etag, mode)
 	if err != nil {
 		return nil, err

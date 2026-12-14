@@ -25,6 +25,7 @@ type data struct {
 	clientKey      string
 	decryptionKey  string
 	httpClient     *http.Client
+	requestTimeout time.Duration
 	dataSource     DataSource
 	dsCancel       context.CancelFunc
 	dsStarted      bool
@@ -53,6 +54,9 @@ type data struct {
 	// warnedMissingRemoteGroupIDs is set once the missing ids warning is
 	// logged, for the client and all its children
 	warnedMissingRemoteGroupIDs atomic.Bool
+	// warnedNoInterleaveConsumer is set once the warning that interleave
+	// exposures go nowhere is logged, for the client and all its children
+	warnedNoInterleaveConsumer atomic.Bool
 }
 
 // setSavedGroups replaces the saved groups. Call it with the lock held, or
@@ -73,10 +77,11 @@ func (d *data) getRemoteGroups() ([]condition.RemoteGroup, uint64) {
 
 func newData() *data {
 	return &data{
-		dsStartWait: make(chan struct{}),
-		apiHost:     defaultApiHost,
-		httpClient:  http.DefaultClient,
-		retryPolicy: DefaultRetryPolicy(),
+		dsStartWait:    make(chan struct{}),
+		apiHost:        defaultApiHost,
+		httpClient:     http.DefaultClient,
+		requestTimeout: defaultRequestTimeout,
+		retryPolicy:    DefaultRetryPolicy(),
 	}
 }
 
