@@ -886,3 +886,19 @@ func TestCacheWriteTimesOut(t *testing.T) {
 	}
 	require.Equal(t, "v1", client.EvalFeature(ctx, "feat").Value)
 }
+
+// Closing a started data source must not race with the client's own cancel:
+// polling that stops first marks the data source not ready, and its Close
+// would then report an error on an ordinary shutdown.
+func TestCloseStartedPollDataSourceReportsNoError(t *testing.T) {
+	srv := featuresServer(t)
+	for i := 0; i < 200; i++ {
+		client, err := NewClient(ctx,
+			withSilentTestLogger(),
+			WithHttpClient(srv.Client()), WithApiHost(srv.URL), WithClientKey("k"),
+			WithPollDataSource(time.Hour))
+		require.NoError(t, err)
+		require.NoError(t, client.EnsureLoaded(ctx))
+		require.NoError(t, client.Close(), "iteration %d", i)
+	}
+}

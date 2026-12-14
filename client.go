@@ -248,14 +248,18 @@ func (client *Client) Close() error {
 		}
 	}
 
-	if cancel := client.data.dsCancel; cancel != nil {
-		cancel()
-	}
+	// Close a started data source before cancelling its context: once polling
+	// sees the cancel it marks itself not ready, and its Close would then fail.
 	ds := client.data.dataSource
 	if ds != nil && client.data.getDsStarted() {
 		if err := ds.Close(); err != nil {
 			errs = append(errs, err)
 		}
+	}
+	// Cancelling also stops a data source that is still starting, whose own
+	// Close only works once Start has returned.
+	if cancel := client.data.dsCancel; cancel != nil {
+		cancel()
 	}
 
 	return errors.Join(errs...)
