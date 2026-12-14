@@ -70,6 +70,8 @@ KEYS_TO_DIFF = (
     "getEqualWeights",
     "stickyBucket",
     "contextualBandit",
+    "teamDraft",
+    "interleave",
     "savedGroupReferencesV2.evalCondition",
     "savedGroupReferencesV2.feature",
     "savedGroupReferencesV2.run",

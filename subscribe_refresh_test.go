@@ -389,7 +389,7 @@ func TestASubscriberMutatingInterleavingsCannotChangeEvaluation(t *testing.T) {
 		"dateUpdated": "2030-01-01T00:00:00Z"
 	}`))
 
-	require.Equal(t, interleaveTestRankers, client.InterleaveRankersForKey("search"),
+	require.Equal(t, interleaveTestRankers, testRankersForKey(t, client, "search"),
 		"a subscriber's delete must not reach the client's interleavings")
 }
 
