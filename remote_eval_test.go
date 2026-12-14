@@ -1,11 +1,14 @@
 package growthbook
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -992,4 +995,27 @@ func TestRemoteEvalSendsRemoteGroupIds(t *testing.T) {
 	require.NotContains(t, sent[0], "__gb_remoteGroupIds")
 	require.Equal(t, []any{"grp_a"}, sent[1]["__gb_remoteGroupIds"])
 	require.Equal(t, "u1", sent[1]["id"])
+}
+
+// Remote evaluation loads no interleaving definitions, so Interleave never
+// interleaves; it says so once per client family instead of silently.
+func TestInterleaveWarnsOnceWithRemoteEval(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"features":{}}`))
+	}))
+	defer srv.Close()
+
+	var logs bytes.Buffer
+	client := newRemoteEvalClient(t, &testServer{http: srv},
+		WithAttributes(Attributes{"id": "1"}),
+		WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+	child, err := client.WithAttributes(Attributes{"id": "2"})
+	require.NoError(t, err)
+
+	for _, c := range []*Client{client, child, client} {
+		res, err := Interleave(context.TODO(), c, testInterleaveOptions())
+		require.NoError(t, err)
+		require.False(t, res.InExperiment)
+	}
+	require.Equal(t, 1, strings.Count(logs.String(), "Interleave is not supported with remote evaluation"))
 }

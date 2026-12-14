@@ -68,6 +68,10 @@ type data struct {
 	// warnedNoInterleaveConsumer is set once the warning that interleave
 	// exposures go nowhere is logged, for the client and all its children
 	warnedNoInterleaveConsumer atomic.Bool
+	// warnedInterleaveRemoteEval is set once the warning that Interleave
+	// doesn't support remote evaluation is logged, for the client and all its
+	// children
+	warnedInterleaveRemoteEval atomic.Bool
 }
 
 // setSavedGroups replaces the saved groups. Call it with the lock held, or
