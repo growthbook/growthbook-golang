@@ -38,6 +38,8 @@ type Client struct {
 	eventLogger          EventLogger
 	logger               *slog.Logger
 	extraData            any
+	// interleaveExposureCallback is called for every interleaved impression
+	interleaveExposureCallback InterleaveExposureCallback
 
 	// remoteEval, when true, evaluates features on a remote endpoint
 	// (/api/eval/{clientKey}) instead of locally. cacheKeyAttributes limits
@@ -635,6 +637,7 @@ func (client *Client) evaluator(ctx context.Context) (evaluator, []Plugin) {
 	features := client.data.features
 	savedGroups := client.data.savedGroups
 	contextualBandits := client.data.contextualBandits
+	interleavings := client.data.interleavings
 	plugins := client.data.plugins
 	remoteGroups := client.data.remoteGroups
 	remoteGroupIDs := client.currentRemoteGroupIDs(remoteGroups, client.data.savedGroupsVersion)
@@ -650,6 +653,7 @@ func (client *Client) evaluator(ctx context.Context) (evaluator, []Plugin) {
 		remoteFeaturesPending: client.remoteEval,
 		savedGroups:           savedGroups,
 		contextualBandits:     contextualBandits,
+		interleavings:         interleavings,
 		conditionAttributes:   conditionAttributes,
 		client:                client,
 		ctx:                   ctx,

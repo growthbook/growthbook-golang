@@ -18,6 +18,7 @@ type evaluator struct {
 	remoteFeaturesPending bool
 	savedGroups           condition.SavedGroups
 	contextualBandits     ContextualBanditDefinitions
+	interleavings         InterleavingDefinitions
 	evaluated             stack[string]
 	client                *Client
 	ctx                   context.Context
