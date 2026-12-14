@@ -584,3 +584,34 @@ func TestFetchReportsACancellationDuringBackoff(t *testing.T) {
 	require.Equal(t, http.StatusTooManyRequests, apiErr.StatusCode)
 	require.Len(t, transport.answered, 0, "no second attempt")
 }
+
+// WithRequestTimeout bounds each attempt, not the whole retried fetch: a
+// timed-out attempt is retried like any other network error, and every retry
+// gets a fresh timeout.
+func TestRequestTimeoutAppliesToEachRetryAttempt(t *testing.T) {
+	var requests atomic.Int32
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) < 3 {
+			select { // the first two attempts never answer
+			case <-r.Context().Done():
+			case <-release:
+			}
+			return
+		}
+		_, _ = w.Write([]byte(`{"features":{"feat":{"defaultValue":"on"}}}`))
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	client, err := NewClient(context.Background(),
+		withSilentTestLogger(),
+		WithHttpClient(srv.Client()), WithApiHost(srv.URL), WithClientKey("k"),
+		WithRequestTimeout(50*time.Millisecond),
+		WithRetryPolicy(RetryPolicy{MaxAttempts: 3, InitialDelay: time.Millisecond, MaxDelay: time.Millisecond}))
+	require.NoError(t, err)
+
+	require.NoError(t, client.RefreshFeatures(context.Background()))
+	require.Equal(t, int32(3), requests.Load())
+	require.Equal(t, "on", client.EvalFeature(context.Background(), "feat").Value)
+}
