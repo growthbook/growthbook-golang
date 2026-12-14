@@ -534,3 +534,58 @@ func TestConcurrentPayloadsReachSubscribersInTheOrderTheyWereApplied(t *testing.
 		})
 	}
 }
+
+func payloadAt(dateUpdated string) string {
+	return `{"features": {"feature": {"defaultValue": 1}}, "dateUpdated": "` + dateUpdated + `"}`
+}
+
+// A subscriber registered while an earlier payload is still waiting in the
+// queue (here, behind a subscriber that blocks) must not receive that payload:
+// it predates the subscription. Unsubscribing still stops delivery of
+// payloads already queued.
+func TestSubscribersAreFixedWhenThePayloadIsApplied(t *testing.T) {
+	client, err := NewClient(ctx, withSilentTestLogger())
+	require.NoError(t, err)
+
+	inFirst := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	defer client.SubscribeFeatureRefresh(func(context.Context, *FeatureApiResponse) {
+		once.Do(func() {
+			close(inFirst)
+			<-release
+		})
+	})()
+
+	var mu sync.Mutex
+	var early, late []time.Time
+	record := func(into *[]time.Time) FeatureRefreshSubscriber {
+		return func(_ context.Context, resp *FeatureApiResponse) {
+			mu.Lock()
+			defer mu.Unlock()
+			*into = append(*into, resp.DateUpdated)
+		}
+	}
+	unsubscribeEarly := client.SubscribeFeatureRefresh(record(&early))
+
+	// The first payload's delivery blocks in the first subscriber.
+	done := make(chan error, 1)
+	go func() { done <- client.UpdateFromApiResponseJSON(payloadAt("2030-01-01T00:00:00Z")) }()
+	<-inFirst
+
+	// Applied while the queue is busy, so it waits in the queue.
+	require.NoError(t, client.UpdateFromApiResponseJSON(payloadAt("2030-01-02T00:00:00Z")))
+	defer client.SubscribeFeatureRefresh(record(&late))()
+	unsubscribeEarly()
+	// Applied after the late subscriber registered.
+	require.NoError(t, client.UpdateFromApiResponseJSON(payloadAt("2030-01-03T00:00:00Z")))
+
+	close(release)
+	require.NoError(t, <-done)
+
+	mu.Lock()
+	defer mu.Unlock()
+	day := func(d int) time.Time { return time.Date(2030, 1, d, 0, 0, 0, 0, time.UTC) }
+	require.Equal(t, []time.Time{day(1)}, early, "an unsubscribed subscriber gets nothing still queued")
+	require.Equal(t, []time.Time{day(3)}, late, "a subscriber gets only payloads applied after it subscribed")
+}

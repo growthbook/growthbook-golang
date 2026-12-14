@@ -39,6 +39,10 @@ type refreshSubscriberRegistry struct {
 type queuedRefresh struct {
 	ctx  context.Context
 	resp *FeatureApiResponse
+	// ids are the subscribers registered when the payload was applied, so one registered later
+	// never receives it. For a payload held during startup they are taken when startup is
+	// published instead (see release).
+	ids []uint64
 }
 
 func (r *refreshSubscriberRegistry) add(fn FeatureRefreshSubscriber) func() {
@@ -56,15 +60,28 @@ func (r *refreshSubscriberRegistry) add(fn FeatureRefreshSubscriber) func() {
 	}
 }
 
-func (r *refreshSubscriberRegistry) subscribers() []FeatureRefreshSubscriber {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+// ids returns the ids of the registered subscribers. The caller holds r.mu.
+func (r *refreshSubscriberRegistry) ids() []uint64 {
 	if len(r.entries) == 0 {
 		return nil
 	}
-	fns := make([]FeatureRefreshSubscriber, 0, len(r.entries))
-	for _, fn := range r.entries {
-		fns = append(fns, fn)
+	ids := make([]uint64, 0, len(r.entries))
+	for id := range r.entries {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+// subscribers returns those of ids still registered: one that unsubscribed after the payload was
+// applied is not called for it.
+func (r *refreshSubscriberRegistry) subscribers(ids []uint64) []FeatureRefreshSubscriber {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	fns := make([]FeatureRefreshSubscriber, 0, len(ids))
+	for _, id := range ids {
+		if fn, ok := r.entries[id]; ok {
+			fns = append(fns, fn)
+		}
 	}
 	return fns
 }
@@ -80,21 +97,32 @@ func (r *refreshSubscriberRegistry) holdUntilStarted() {
 func (r *refreshSubscriberRegistry) enqueue(ctx context.Context, resp *FeatureApiResponse) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	// Nobody to tell. While starting, the payload is still queued: a subscriber registered before
-	// startup finishes receives the initial load.
-	if !r.holding && len(r.entries) == 0 {
-		return
+	// While starting, the payload is queued without subscribers: a subscriber registered before
+	// startup finishes receives the initial load, so they are taken in release.
+	var ids []uint64
+	if !r.holding {
+		if ids = r.ids(); len(ids) == 0 {
+			return // nobody to tell
+		}
 	}
 	// Detached now rather than at delivery: the caller may reuse resp for its next update before
 	// this one is delivered, and the notification has to carry this payload, not that one.
-	r.queue = append(r.queue, queuedRefresh{ctx: ctx, resp: detachResponse(resp)})
+	r.queue = append(r.queue, queuedRefresh{ctx: ctx, resp: detachResponse(resp), ids: ids})
 }
 
-// release stops holding notifications once startup has been published.
+// release stops holding notifications once startup has been published. The payloads held so far
+// go to the subscribers registered by now.
 func (r *refreshSubscriberRegistry) release() {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.holding {
+		return
+	}
 	r.holding = false
-	r.mu.Unlock()
+	ids := r.ids()
+	for i := range r.queue {
+		r.queue[i].ids = ids
+	}
 }
 
 // startDelivering reports whether the caller should drain the queue, claiming it if so. Nothing
@@ -126,8 +154,12 @@ func (r *refreshSubscriberRegistry) next() (queuedRefresh, bool) {
 // SubscribeFeatureRefresh registers fn to be called whenever a new feature payload is applied, and
 // returns a function that removes it again. Evaluation already sees the new payload when fn runs.
 //
+// fn receives only payloads applied after it subscribed, even if an earlier one is still waiting
+// to be delivered. After unsubscribe it receives no payload whose delivery had not yet begun.
+//
 // A payload applied while the data source is still starting - the initial load included - is
-// delivered once startup has finished, so fn may call EnsureLoaded.
+// delivered once startup has finished, so fn may call EnsureLoaded. It goes to every subscriber
+// registered by then, so one registered right after NewClient still receives the initial load.
 func (client *Client) SubscribeFeatureRefresh(fn FeatureRefreshSubscriber) (unsubscribe func()) {
 	if fn == nil {
 		return func() {}
@@ -144,7 +176,7 @@ func (client *Client) deliverFeatureRefreshes() {
 		return
 	}
 	for n, ok := r.next(); ok; n, ok = r.next() {
-		client.deliverFeatureRefresh(n.ctx, n.resp)
+		client.deliverFeatureRefresh(n)
 	}
 }
 
@@ -155,9 +187,9 @@ func (client *Client) deliverHeldFeatureRefreshes() {
 	client.deliverFeatureRefreshes()
 }
 
-func (client *Client) deliverFeatureRefresh(ctx context.Context, resp *FeatureApiResponse) {
-	for _, fn := range client.data.refreshSubscribers.subscribers() {
-		client.safeNotifyRefreshSubscriber(ctx, fn, detachResponse(resp))
+func (client *Client) deliverFeatureRefresh(n queuedRefresh) {
+	for _, fn := range client.data.refreshSubscribers.subscribers(n.ids) {
+		client.safeNotifyRefreshSubscriber(n.ctx, fn, detachResponse(n.resp))
 	}
 }
 
