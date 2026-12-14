@@ -572,7 +572,7 @@ func TestRemoteEvalFetchTimesOut(t *testing.T) {
 
 	client := newRemoteEvalClient(t, &testServer{http: srv},
 		WithAttributes(Attributes{"id": "1"}),
-		WithRemoteEvalTimeout(50*time.Millisecond),
+		WithRequestTimeout(50*time.Millisecond),
 	)
 
 	// A caller without a deadline must still get an error once the fetch

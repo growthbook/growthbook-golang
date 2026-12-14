@@ -25,10 +25,6 @@ const defaultRemoteEvalTTL = 60 * time.Second
 // high-cardinality attributes does not grow the cache without limit.
 const defaultRemoteEvalCacheSize = 1000
 
-// defaultRemoteEvalTimeout bounds a single remote-eval request, so a server that
-// accepts the connection but never answers cannot hang evaluations.
-const defaultRemoteEvalTimeout = 10 * time.Second
-
 // WithRemoteEval enables remote evaluation: features are evaluated on a remote
 // endpoint (POST {apiHost}/api/eval/{clientKey}) for the client's attributes
 // instead of locally. Requires a client key and an apiHost other than
@@ -67,16 +63,6 @@ func WithRemoteEvalTTL(ttl time.Duration) ClientOption {
 func WithRemoteEvalCacheSize(size int) ClientOption {
 	return func(c *Client) error {
 		c.remoteEvalCacheSize = size
-		return nil
-	}
-}
-
-// WithRemoteEvalTimeout bounds how long a single remote-eval request may take,
-// independently of the caller's context. A value of 0 disables the timeout.
-// Defaults to 10s.
-func WithRemoteEvalTimeout(timeout time.Duration) ClientOption {
-	return func(c *Client) error {
-		c.remoteEvalTimeout = timeout
 		return nil
 	}
 }
@@ -294,7 +280,7 @@ func (client *Client) fetchRemoteEval(ctx context.Context, key string) (FeatureM
 // runRemoteEvalCall performs the fetch for a shared call and publishes its
 // outcome. It runs on its own goroutine with a context detached from the
 // leader's cancellation, so a leader that gives up does not fail the callers
-// waiting on the same fetch; the remote-eval timeout bounds it instead.
+// waiting on the same fetch; WithRequestTimeout bounds it instead.
 func (client *Client) runRemoteEvalCall(ctx context.Context, key string, force bool, call *remoteEvalCall) {
 	defer client.data.finishRemoteEvalCall(remoteEvalFlightKey(key, force), call)
 	// A fetch for this key may have completed between the caller's freshness
@@ -304,9 +290,9 @@ func (client *Client) runRemoteEvalCall(ctx context.Context, key string, force b
 		return
 	}
 	fetchCtx := context.WithoutCancel(ctx)
-	if client.remoteEvalTimeout > 0 {
+	if timeout := client.data.requestTimeout; timeout > 0 {
 		var cancel context.CancelFunc
-		fetchCtx, cancel = context.WithTimeout(fetchCtx, client.remoteEvalTimeout)
+		fetchCtx, cancel = context.WithTimeout(fetchCtx, timeout)
 		defer cancel()
 	}
 	call.features, call.stored, call.dateUpdated, call.err = client.fetchRemoteEval(fetchCtx, key)
