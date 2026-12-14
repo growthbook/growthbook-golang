@@ -211,16 +211,20 @@ func TestCacheFollowsClientInterleavings(t *testing.T) {
 			require.NoError(t, client.UpdateFromApiResponseJSON(full))
 			require.NoError(t, client.UpdateFromApiResponseJSON(tt.update))
 			if tt.wantKept {
-				require.Equal(t, interleaveTestRankers, client.InterleaveRankersForKey("search"))
+				require.Equal(t, interleaveTestRankers, testRankersForKey(t, client, "search"))
 			} else {
-				require.Empty(t, client.InterleaveRankers())
+				require.Empty(t, testRankers(t, client))
 			}
 
 			// A client seeded from the cache sees what the live client sees.
 			seeded, err := NewClient(ctx, opts...)
 			require.NoError(t, err)
-			require.Equal(t, client.InterleaveRankers(), seeded.InterleaveRankers())
-			require.Equal(t, client.data.interleavings, seeded.data.interleavings)
+			require.Equal(t, testRankers(t, client), testRankers(t, seeded))
+			want, err := json.Marshal(client.data.interleavings)
+			require.NoError(t, err)
+			got, err := json.Marshal(seeded.data.interleavings)
+			require.NoError(t, err)
+			require.JSONEq(t, string(want), string(got))
 		})
 	}
 }
