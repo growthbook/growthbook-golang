@@ -35,6 +35,8 @@ type cases struct {
 	SavedGroupReferencesRemote savedGroupReferencesRemoteCases        `json:"savedGroupReferencesRemote"`
 	PruneCondition             JsonTuples[pruneConditionCase]         `json:"pruneCondition"`
 	ReducePayload              JsonTuples[reducePayloadCase]          `json:"reducePayload"`
+	TeamDraft                  JsonTuples[teamDraftCase]              `json:"teamDraft"`
+	Interleave                 JsonTuples[interleaveCase]             `json:"interleave"`
 }
 
 type savedGroupReferencesRemoteCases struct {
@@ -271,6 +273,8 @@ func TestCasesJson(t *testing.T) {
 	cases.ContextualBandit.run("contextualBandit", t)
 	cases.PruneCondition.run("pruneCondition", t)
 	cases.ReducePayload.run("reducePayload", t)
+	cases.TeamDraft.run("teamDraft", t)
+	cases.Interleave.run("interleave", t)
 	t.Run("savedGroupReferencesV2", func(t *testing.T) {
 		require.NotEmpty(t, cases.SavedGroupReferencesV2.EvalCondition)
 		require.NotEmpty(t, cases.SavedGroupReferencesV2.Feature)

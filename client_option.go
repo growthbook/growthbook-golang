@@ -1,10 +1,12 @@
 package growthbook
 
 import (
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/growthbook/growthbook-golang/internal/condition"
 	"github.com/growthbook/growthbook-golang/internal/value"
@@ -154,6 +156,21 @@ func WithHttpClient(httpClient *http.Client) ClientOption {
 	}
 }
 
+// WithRequestTimeout bounds each features API request, from connecting to
+// reading the whole response body. It applies to polling, manual refreshes and
+// the initial SSE load, but not to the SSE stream itself. The default is 10s;
+// 0 disables the timeout. A timed-out request fails like any other fetch error,
+// so the client keeps the features it already has.
+func WithRequestTimeout(timeout time.Duration) ClientOption {
+	return func(c *Client) error {
+		if timeout < 0 {
+			return fmt.Errorf("request timeout must not be negative, got %s", timeout)
+		}
+		c.data.requestTimeout = timeout
+		return nil
+	}
+}
+
 // WithLogger sets logger for GrowthBook client.
 func WithLogger(logger *slog.Logger) ClientOption {
 	return func(c *Client) error {
@@ -191,6 +208,15 @@ func WithFeatureUsageCallback(cb FeatureUsageCallback) ClientOption {
 func WithEventLogger(cb EventLogger) ClientOption {
 	return func(c *Client) error {
 		c.eventLogger = cb
+		return nil
+	}
+}
+
+// WithInterleaveExposureCallback sets a callback invoked by [Interleave] for
+// every interleaved impression.
+func WithInterleaveExposureCallback(cb InterleaveExposureCallback) ClientOption {
+	return func(c *Client) error {
+		c.interleaveExposureCallback = cb
 		return nil
 	}
 }
@@ -330,6 +356,11 @@ func (c *Client) WithFeatureUsageCallback(cb FeatureUsageCallback) (*Client, err
 // WithEventLogger creates child client with updated event logger function.
 func (c *Client) WithEventLogger(cb EventLogger) (*Client, error) {
 	return c.cloneWith(WithEventLogger(cb))
+}
+
+// WithInterleaveExposureCallback creates child client with updated interleave exposure callback function.
+func (c *Client) WithInterleaveExposureCallback(cb InterleaveExposureCallback) (*Client, error) {
+	return c.cloneWith(WithInterleaveExposureCallback(cb))
 }
 
 // WithTrackingBuffer creates a child client that collects exposures into the

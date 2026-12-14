@@ -34,6 +34,8 @@ type Client struct {
 	logger                   *slog.Logger
 	pendingEncryptedFeatures []string
 	extraData                any
+	// interleaveExposureCallback is called for every interleaved impression
+	interleaveExposureCallback InterleaveExposureCallback
 	// StickyBucketService for storing experiment assignments
 	stickyBucketService StickyBucketService
 
@@ -623,6 +625,7 @@ func (client *Client) evaluator(ctx context.Context) (evaluator, []Plugin) {
 		features:          client.data.features,
 		savedGroups:       client.data.savedGroups,
 		contextualBandits: client.data.contextualBandits,
+		interleavings:     client.data.interleavings,
 		client:            client,
 		ctx:               ctx,
 	}
