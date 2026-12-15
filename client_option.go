@@ -145,10 +145,34 @@ func WithHttpClient(httpClient *http.Client) ClientOption {
 	}
 }
 
+// WithRetryPolicy sets the bounded exponential backoff used when fetching
+// features from the API. Default is DefaultRetryPolicy().
+func WithRetryPolicy(policy RetryPolicy) ClientOption {
+	return func(c *Client) error {
+		if err := policy.validate(); err != nil {
+			return err
+		}
+		c.data.retryPolicy = policy
+		return nil
+	}
+}
+
+// WithBackgroundFetchInterval sets the minimum time between non-forced
+// fetches: polling and RefreshFeatures skip the fetch while the last
+// successful one is newer. RefreshFeaturesWithMode(ctx, RefreshForce) always
+// fetches. Non-positive values disable the check, which is the default.
+func WithBackgroundFetchInterval(interval time.Duration) ClientOption {
+	return func(c *Client) error {
+		c.data.backgroundFetchInterval = interval
+		return nil
+	}
+}
+
 // WithRequestTimeout bounds each features API request, from connecting to
 // reading the whole response body. It applies to polling, manual refreshes and
 // the initial SSE load, but not to the SSE stream itself. The default is 10s;
-// 0 disables the timeout. A timed-out request fails like any other fetch error,
+// 0 disables the timeout. Each attempt of a retried fetch gets its own timeout
+// (see WithRetryPolicy). A timed-out request fails like any other fetch error,
 // so the client keeps the features it already has.
 func WithRequestTimeout(timeout time.Duration) ClientOption {
 	return func(c *Client) error {

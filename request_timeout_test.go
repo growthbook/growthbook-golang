@@ -69,6 +69,8 @@ func TestRequestTimeout(t *testing.T) {
 			WithClientKey("somekey"),
 			WithJsonFeatures(`{"foo": {"defaultValue": "inline"}}`),
 			WithRequestTimeout(50*time.Millisecond),
+			// One attempt: this checks the timeout, not the retries around it.
+			WithRetryPolicy(RetryPolicy{MaxAttempts: 1}),
 		)
 		require.NoError(t, err)
 
@@ -90,6 +92,8 @@ func TestRequestTimeout(t *testing.T) {
 			WithClientKey("somekey"),
 			WithJsonFeatures(`{"foo": {"defaultValue": "inline"}}`),
 			WithRequestTimeout(50*time.Millisecond),
+			// One attempt: this checks the timeout, not the retries around it.
+			WithRetryPolicy(RetryPolicy{MaxAttempts: 1}),
 		)
 		require.NoError(t, err)
 
@@ -113,6 +117,8 @@ func TestRequestTimeout(t *testing.T) {
 			WithApiHost(srv.URL),
 			WithClientKey("somekey"),
 			WithRequestTimeout(50*time.Millisecond),
+			// One attempt: this checks the timeout, not the retries around it.
+			WithRetryPolicy(RetryPolicy{MaxAttempts: 1}),
 		)
 		require.NoError(t, err)
 
@@ -129,6 +135,8 @@ func TestRequestTimeout(t *testing.T) {
 			WithClientKey("somekey"),
 			WithPollDataSource(time.Minute),
 			WithRequestTimeout(50*time.Millisecond),
+			// One attempt: this checks the timeout, not the retries around it.
+			WithRetryPolicy(RetryPolicy{MaxAttempts: 1}),
 		)
 		require.NoError(t, err)
 		defer client.Close()
