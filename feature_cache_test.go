@@ -359,50 +359,83 @@ func TestCacheKeepsExperimentsAndOtherFields(t *testing.T) {
 	encryptedNullExperiments := encryptSavedGroupsTestJSON(t, `null`)
 	full := `{"features":{"feat":{"defaultValue":1}},"experiments":[{"key":"exp"}],"status":200,"dateUpdated":"2020-01-01T00:00:00Z"}`
 
+	// Updates from Go values reset the client's payload JSON, and with it the
+	// auto experiments.
+	setFeatures := func(c *Client) error {
+		return c.SetFeatures(FeatureMap{"feat": {DefaultValue: 3}})
+	}
+	goValueResponse := func(c *Client) error {
+		return c.UpdateFromApiResponse(&FeatureApiResponse{
+			Features:    FeatureMap{"feat": {DefaultValue: 3}},
+			DateUpdated: time.Date(2020, 1, 1, 12, 0, 0, 0, time.UTC),
+		})
+	}
+
 	tests := []struct {
 		name   string
+		reset  func(*Client) error
 		update string
 		want   string
 	}{
 		{
 			"full response",
+			nil,
 			"",
 			full,
 		},
 		{
 			"partial update keeps experiments",
+			nil,
 			`{"savedGroups":{"beta":["u1"]},"dateUpdated":"2020-01-02T00:00:00Z"}`,
 			`{"features":{"feat":{"defaultValue":1}},"experiments":[{"key":"exp"}],"savedGroups":{"beta":["u1"]},"dateUpdated":"2020-01-02T00:00:00Z"}`,
 		},
 		{
 			"null experiments keeps experiments",
+			nil,
 			`{"features":{"feat":{"defaultValue":2}},"experiments":null,"dateUpdated":"2020-01-02T00:00:00Z"}`,
 			`{"features":{"feat":{"defaultValue":2}},"experiments":[{"key":"exp"}],"dateUpdated":"2020-01-02T00:00:00Z"}`,
 		},
 		{
 			"empty encrypted experiments keep experiments",
+			nil,
 			`{"features":{"feat":{"defaultValue":2}},"encryptedExperiments":"","dateUpdated":"2020-01-02T00:00:00Z"}`,
 			`{"features":{"feat":{"defaultValue":2}},"experiments":[{"key":"exp"}],"dateUpdated":"2020-01-02T00:00:00Z"}`,
 		},
 		{
 			"undecryptable experiments keep experiments",
+			nil,
 			`{"features":{"feat":{"defaultValue":2}},"encryptedExperiments":"garbage","dateUpdated":"2020-01-02T00:00:00Z"}`,
 			`{"features":{"feat":{"defaultValue":2}},"experiments":[{"key":"exp"}],"dateUpdated":"2020-01-02T00:00:00Z"}`,
 		},
 		{
 			"experiments decrypting to null keep experiments",
+			nil,
 			`{"features":{"feat":{"defaultValue":2}},"encryptedExperiments":"` + encryptedNullExperiments + `","dateUpdated":"2020-01-02T00:00:00Z"}`,
 			`{"features":{"feat":{"defaultValue":2}},"experiments":[{"key":"exp"}],"dateUpdated":"2020-01-02T00:00:00Z"}`,
 		},
 		{
 			"undecryptable experiments fall back to plaintext",
+			nil,
 			`{"features":{"feat":{"defaultValue":2}},"encryptedExperiments":"garbage","experiments":[{"key":"exp3"}],"dateUpdated":"2020-01-02T00:00:00Z"}`,
 			`{"features":{"feat":{"defaultValue":2}},"encryptedExperiments":"garbage","experiments":[{"key":"exp3"}],"dateUpdated":"2020-01-02T00:00:00Z"}`,
 		},
 		{
 			"new experiments replace them",
+			nil,
 			`{"features":{"feat":{"defaultValue":2}},"encryptedExperiments":"` + encryptedExperiments + `","dateUpdated":"2020-01-02T00:00:00Z"}`,
 			`{"features":{"feat":{"defaultValue":2}},"encryptedExperiments":"` + encryptedExperiments + `","dateUpdated":"2020-01-02T00:00:00Z"}`,
+		},
+		{
+			"SetFeatures drops experiments",
+			setFeatures,
+			`{"features":{"feat":{"defaultValue":2}},"dateUpdated":"2020-01-02T00:00:00Z"}`,
+			`{"features":{"feat":{"defaultValue":2}},"dateUpdated":"2020-01-02T00:00:00Z"}`,
+		},
+		{
+			"Go-value response drops experiments",
+			goValueResponse,
+			`{"features":{"feat":{"defaultValue":2}},"dateUpdated":"2020-01-02T00:00:00Z"}`,
+			`{"features":{"feat":{"defaultValue":2}},"dateUpdated":"2020-01-02T00:00:00Z"}`,
 		},
 	}
 
@@ -417,6 +450,9 @@ func TestCacheKeepsExperimentsAndOtherFields(t *testing.T) {
 			require.NoError(t, err)
 
 			require.NoError(t, client.UpdateFromApiResponseJSON(full))
+			if tt.reset != nil {
+				require.NoError(t, tt.reset(client))
+			}
 			if tt.update != "" {
 				require.NoError(t, client.UpdateFromApiResponseJSON(tt.update))
 			}

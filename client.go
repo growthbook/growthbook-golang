@@ -278,7 +278,7 @@ func defaultClient() *Client {
 
 // SetFeatures updates shared client features.
 func (client *Client) SetFeatures(features FeatureMap) error {
-	client.setDirectly(appliedSections{features: true}, func(d *data) error {
+	client.setDirectly(appliedSections{features: true, experimentsCleared: true}, func(d *data) error {
 		d.features = features
 		// Go values carry no payload JSON to reduce
 		d.payloadJSON = nil
@@ -531,6 +531,8 @@ func (client *Client) applyApiResponseData(resp *FeatureApiResponse) (*appliedSe
 		// Mirrors mergePayloadJSON: experiments that are absent, null or
 		// undecryptable keep the previous ones.
 		experiments: payloadJSON["experiments"] != nil,
+		// A response built from Go values reset the payload JSON above
+		experimentsCleared: payloadJSON == nil,
 	}, resp.DateUpdated, nil
 }
 

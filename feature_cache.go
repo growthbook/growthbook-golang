@@ -137,8 +137,10 @@ var cacheSections = [...]struct{ plain, encrypted string }{
 // them because the update carried features but no interleavings. experiments
 // is set only when the client adopted the update's auto
 // experiments, i.e. they were present, decrypted and not null.
+// experimentsCleared is set when the update reset the client's payload JSON
+// (an update built from Go values), which drops its auto experiments.
 type appliedSections struct {
-	features, savedGroups, bandits, interleavings, experiments bool
+	features, savedGroups, bandits, interleavings, experiments, experimentsCleared bool
 }
 
 // experimentKeys are the auto experiments' plaintext and encrypted keys. Like
@@ -168,10 +170,17 @@ func isCacheSectionKey(key string) bool {
 // empty, undecryptable or null section keeps the previous ones), and any other
 // field comes from the latest update.
 // A nil fields means the update had no raw payload; its applied sections are
-// dropped, since the snapshot can no longer reproduce them.
+// dropped, since the snapshot can no longer reproduce them. Experiments are
+// dropped too when the update cleared the client's, so a later update cannot
+// bring back experiments the client no longer has.
 func mergeCacheSnapshot(snapshot, fields map[string]json.RawMessage, applied appliedSections) map[string]json.RawMessage {
 	if snapshot == nil {
 		snapshot = make(map[string]json.RawMessage)
+	}
+	if applied.experimentsCleared {
+		for _, key := range experimentKeys {
+			delete(snapshot, key)
+		}
 	}
 	flags := [...]bool{applied.features, applied.savedGroups, applied.bandits, applied.interleavings}
 	for i, s := range cacheSections {
