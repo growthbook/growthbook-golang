@@ -360,6 +360,13 @@ func Interleave[T, C any](ctx context.Context, client *Client, opts InterleaveOp
 		}
 	}
 
+	// Remote evaluation loads no interleaving definitions, so every call
+	// falls back to the default ranker: say so once rather than silently
+	if client.remoteEval && client.data.warnedInterleaveRemoteEval.CompareAndSwap(false, true) {
+		client.logger.WarnContext(ctx, "Interleave is not supported with remote evaluation: no interleaving definitions are loaded, so lists are never interleaved",
+			"key", opts.Key)
+	}
+
 	// One snapshot of the definitions and the features, so a payload update
 	// during the call can't pair a definition with another payload's flag
 	e, plugins := client.evaluator(ctx)

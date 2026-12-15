@@ -146,8 +146,9 @@ func WithHttpClient(httpClient *http.Client) ClientOption {
 }
 
 // WithRequestTimeout bounds each features API request, from connecting to
-// reading the whole response body. It applies to polling, manual refreshes and
-// the initial SSE load, but not to the SSE stream itself. The default is 10s;
+// reading the whole response body. It applies to polling, manual refreshes,
+// the initial SSE load and remote-eval requests, but not to the SSE stream
+// itself. The default is 10s;
 // 0 disables the timeout. A timed-out request fails like any other fetch error,
 // so the client keeps the features it already has.
 func WithRequestTimeout(timeout time.Duration) ClientOption {
