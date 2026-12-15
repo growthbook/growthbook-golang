@@ -13,10 +13,9 @@ evaluating feature flags and running experiments in Go applications.
 - **Python 3** — only if you touch the conformance corpus (`cases.json`).
 - **golangci-lint** — optional locally, but CI runs it:
   ```sh
-  go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+  go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
   ```
-  This resolves to v1.x, matching CI. Don't use v2 (what Homebrew ships) —
-  it can't read this repo's v1-format `.golangci.yml`.
+  CI pins v2.16. `.golangci.yml` is in the v2 format, which v1 can't read.
 
 Optionally, `flake.nix` provides the whole toolchain via `nix develop`, or
 automatically on `cd` if you use [direnv](https://direnv.net/) (`direnv
@@ -98,9 +97,8 @@ public methods. Never write to stdout or `log` from library code.
 ### Language version
 
 `go.mod` declares `go 1.22` and pins `toolchain go1.22.7`, so 1.22 is the
-floor. Be aware that CI's version matrix does not enforce it: because of the
-toolchain directive, the job labelled "Go 1.21" downloads go1.22.7 and builds
-with that, so nothing in CI actually compiles against 1.21.
+floor. CI enforces it: the version matrix builds and tests with 1.22, and with
+the two releases the Go team currently supports (`oldstable` and `stable`).
 
 pkg.go.dev shows the version each symbol was added in. Raising the minimum is a
 decision for an issue, not a PR side effect.
