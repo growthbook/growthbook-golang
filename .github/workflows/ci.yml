@@ -139,10 +139,12 @@ jobs:
         with:
           go-version: '1.23'
 
-      - name: Install golangci-lint
-        uses: golangci/golangci-lint-action@v3
+      # Same action and linter as the root lint job: the adapter has no config
+      # of its own, so the linter picks up the root v2 .golangci.yml.
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v9
         with:
-          version: latest
+          version: v2.16
           args: --timeout=5m
           working-directory: ${{ matrix.module }}
 
