@@ -103,7 +103,7 @@ func (ds *SseDataSource) connect(ctx context.Context) error {
 
 	ds.setReqHeaders(req)
 	sseClient := &sse.Client{
-		HTTPClient: ds.client.data.httpClient,
+		HTTPClient: sseHttpClient(ds.client.data.httpClient),
 		OnRetry:    ds.onRetry(ctx),
 		Backoff: sse.Backoff{
 			MaxInterval: ds.maxRetryInterval,
@@ -115,8 +115,45 @@ func (ds *SseDataSource) connect(ctx context.Context) error {
 	sseConn.SubscribeEvent("features", func(event sse.Event) {
 		ds.processEvent(ctx, event)
 	})
-	sseConn.Connect()
-	return nil
+	err = sseConn.Connect()
+	if err != nil && ctx.Err() == nil {
+		ds.logger.ErrorContext(ctx, "SSE connection stopped", "error", err)
+	}
+	return err
+}
+
+// sseHttpClient returns a copy of client that reports a response other than a
+// 200 event stream as a failed connection. go-sse retries failed connections
+// with backoff, but stops for good when its response validator rejects one, so
+// a single 502 from a proxy would end live updates.
+func sseHttpClient(client *http.Client) *http.Client {
+	c := *client
+	c.Transport = &sseTransport{base: client.Transport}
+	return &c
+}
+
+type sseTransport struct {
+	base http.RoundTripper
+}
+
+func (t *sseTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	res, err := base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	// Redirects are followed by http.Client, only the final response counts.
+	if res.StatusCode >= 300 && res.StatusCode < 400 {
+		return res, nil
+	}
+	if err := sse.DefaultValidator(res); err != nil {
+		res.Body.Close()
+		return nil, err
+	}
+	return res, nil
 }
 
 func (ds *SseDataSource) onRetry(ctx context.Context) func(err error, delay time.Duration) {
