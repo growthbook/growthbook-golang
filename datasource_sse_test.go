@@ -72,6 +72,75 @@ func TestSseDataSource(t *testing.T) {
 		require.Nil(t, err)
 	})
 
+	// The stream drops, the first reconnect gets a response that is not an event
+	// stream, and the next one succeeds: the client must still get the update.
+	for name, badResponse := range map[string]func(http.ResponseWriter){
+		"502": func(w http.ResponseWriter) { w.WriteHeader(http.StatusBadGateway) },
+		"429": func(w http.ResponseWriter) { w.WriteHeader(http.StatusTooManyRequests) },
+		"404": func(w http.ResponseWriter) { w.WriteHeader(http.StatusNotFound) },
+		"200 with an HTML body": func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, "<html></html>")
+		},
+	} {
+		t.Run("Keep reconnecting after a bad response: "+name, func(t *testing.T) {
+			var requests atomic.Int32
+			ts := startSseServer(featuresJSON, func(ctx context.Context, w http.ResponseWriter) {
+				switch requests.Add(1) {
+				case 1:
+					w.Header().Set("Content-Type", "text/event-stream")
+					fmt.Fprint(w, "retry: 10\n\n")
+				case 2:
+					badResponse(w)
+				default:
+					sseEvents(features2JSON)(ctx, w)
+				}
+			})
+			defer ts.http.Close()
+			logger, _ := testLogger(slog.LevelWarn, t)
+			client, err := NewClient(ctx,
+				WithLogger(logger),
+				WithHttpClient(ts.http.Client()),
+				WithApiHost(ts.http.URL),
+				WithClientKey("somekey"),
+				WithSseDataSource(),
+			)
+			require.Nil(t, err)
+			defer client.Close()
+			require.Nil(t, client.EnsureLoaded(ctx))
+			require.Eventually(t, func() bool {
+				return client.Features()["foo"].DefaultValue == "SSE"
+			}, 3*time.Second, 10*time.Millisecond)
+		})
+	}
+
+	t.Run("Follow a redirect to the stream without a retry", func(t *testing.T) {
+		var requests atomic.Int32
+		ts := startSseServer(featuresJSON, func(ctx context.Context, w http.ResponseWriter) {
+			if requests.Add(1) == 1 {
+				w.Header().Set("Location", "/sub/somekey")
+				w.WriteHeader(http.StatusTemporaryRedirect)
+				return
+			}
+			sseEvents(features2JSON)(ctx, w)
+		})
+		defer ts.http.Close()
+		logger, _ := testLogger(slog.LevelWarn, t)
+		client, err := NewClient(ctx,
+			WithLogger(logger),
+			WithApiHost(ts.http.URL),
+			WithClientKey("somekey"),
+			WithSseDataSource(),
+		)
+		require.Nil(t, err)
+		defer client.Close()
+		require.Nil(t, client.EnsureLoaded(ctx))
+		require.Eventually(t, func() bool {
+			return client.Features()["foo"].DefaultValue == "SSE"
+		}, 3*time.Second, 10*time.Millisecond)
+		require.Equal(t, int32(1), ts.apicount.Load(), "a retry would load the features again")
+	})
+
 	t.Run("Don't reconnect after closing client", func(t *testing.T) {
 		ts := startSseServer(featuresJSON, sseResponse(features2JSON, 10*time.Millisecond, 3))
 		defer ts.http.Close()
